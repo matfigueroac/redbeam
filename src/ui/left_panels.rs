@@ -158,7 +158,11 @@ fn draw_thumbnails_panel(
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("Páginas ({total})")).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.small_button("+ Pág.").on_hover_text("Insertar página en blanco").clicked() {
+            if ui
+                .small_button("+ Pág.")
+                .on_hover_text("Insertar página en blanco")
+                .clicked()
+            {
                 actions.push(UiAction::InsertBlankPage(active_idx + 1));
             }
             if ui
@@ -172,109 +176,126 @@ fn draw_thumbnails_panel(
     });
     ui.add_space(4.0);
 
-    egui::ScrollArea::vertical()
-        .id_salt("thumbs_scroll")
-        .show(ui, |ui| {
-            for (idx, p) in tab.pages.iter().enumerate() {
-                let selected = idx == active_idx;
-                let frame = egui::Frame::new()
-                    .fill(if selected {
-                        theme.accent_red_soft
-                    } else {
-                        theme.card_bg
-                    })
-                    .stroke(Stroke::new(
-                        if selected { 1.6 } else { 1.0 },
-                        if selected {
-                            theme.accent_red
-                        } else {
-                            theme.border
-                        },
-                    ))
-                    .corner_radius(CornerRadius::same(5))
-                    .inner_margin(egui::Margin::same(6));
-
-                let resp = frame
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.vertical_centered(|ui| {
-                            if let Some(tex) = thumb_textures.get(&(doc_id, idx)) {
-                                let sz = tex.size_vec2();
-                                let max_w = (ui.available_width() - 8.0).clamp(80.0, 175.0);
-                                let aspect = (sz.y / sz.x.max(1.0)).clamp(0.3, 2.0);
-                                let draw_sz = egui::vec2(max_w, max_w * aspect);
-                                ui.image(egui::load::SizedTexture::new(tex.id(), draw_sz));
-                            } else {
-                                let (r, _) = ui.allocate_exact_size(
-                                    egui::vec2(140.0, 96.0),
-                                    egui::Sense::hover(),
-                                );
-                                ui.painter().rect_filled(r, CornerRadius::same(3), theme.control_bg);
-                                ui.painter().text(
-                                    r.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    "Renderizando...",
-                                    egui::FontId::proportional(11.0),
-                                    theme.text_muted,
-                                );
-                            }
-                            ui.add_space(4.0);
-                            let dims = format_page_dimensions(p.width_pt, p.height_pt, sheet_unit);
-                            ui.label(
-                                RichText::new(p.display_label())
-                                    .size(11.2)
-                                    .strong(),
-                            );
-                            ui.label(
-                                RichText::new(dims)
-                                    .size(10.0)
-                                    .color(theme.text_muted),
-                            );
-                        });
-                    })
-                    .response;
-
-                let click_resp = resp.interact(egui::Sense::click());
-                if click_resp.clicked() {
-                    actions.push(UiAction::GoToPage(idx));
-                }
-                let total_pages = tab.pages.len();
-                click_resp.context_menu(|ui| {
-                    if ui.button("Ir a esta lámina").clicked() {
-                        actions.push(UiAction::GoToPage(idx));
-                        ui.close();
-                    }
-                    if ui.button("Renombrar etiqueta de lámina...").clicked() {
-                        actions.push(UiAction::OpenDialog(DialogRequest::EditPageLabel {
-                            page_index: idx,
-                        }));
-                        ui.close();
-                    }
-                    ui.separator();
-                    if ui.button("Rotar +90° (Horario)").clicked() {
-                        actions.push(UiAction::RotatePage(idx, 90));
-                        ui.close();
-                    }
-                    if ui.button("Rotar -90° (Antihorario)").clicked() {
-                        actions.push(UiAction::RotatePage(idx, -90));
-                        ui.close();
-                    }
-                    ui.separator();
-                    if ui.button("Insertar página en blanco después").clicked() {
-                        actions.push(UiAction::InsertBlankPage(idx + 1));
-                        ui.close();
-                    }
-                    if ui
-                        .add_enabled(total_pages > 1, egui::Button::new("Eliminar esta lámina"))
-                        .clicked()
-                    {
-                        actions.push(UiAction::DeletePage(idx));
-                        ui.close();
-                    }
-                });
-                ui.add_space(6.0);
+    const ROW: f32 = 174.;
+    let mut scroll = egui::ScrollArea::vertical().id_salt(("thumbs_scroll", doc_id));
+    let last = ui.make_persistent_id(("thumbs_active", doc_id));
+    let previous = ui.data_mut(|data| {
+        let prev = data.get_temp::<usize>(last);
+        data.insert_temp(last, active_idx);
+        prev
+    });
+    if previous != Some(active_idx) {
+        let top = active_idx as f32 * (ROW + ui.spacing().item_spacing.y);
+        scroll = scroll.vertical_scroll_offset((top - (ui.available_height() - ROW) / 2.).max(0.));
+    }
+    scroll.show_rows(ui, ROW, total, |ui, range| {
+        actions.push(UiAction::VisibleThumbnails(doc_id, range.clone()));
+        for idx in range {
+            let p = &tab.pages[idx];
+            let selected = idx == active_idx;
+            let (r, click_resp) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
+            let title = p.display_label();
+            let dims = format_page_dimensions(p.width_pt, p.height_pt, sheet_unit);
+            click_resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{title}, {dims}"))
+            });
+            let fill = if selected {
+                theme.accent_red_soft
+            } else if click_resp.hovered() {
+                theme.control_hover
+            } else {
+                theme.card_bg
+            };
+            let stroke = if selected || click_resp.has_focus() {
+                Stroke::new(1.5, theme.accent_red)
+            } else {
+                Stroke::new(1., theme.border)
+            };
+            ui.painter()
+                .rect(r, 5., fill, stroke, egui::StrokeKind::Inside);
+            let preview = egui::Rect::from_min_size(
+                r.min + egui::vec2(9., 8.),
+                egui::vec2((r.width() - 18.).max(1.), 116.),
+            );
+            if let Some(tex) = thumb_textures.get(&(doc_id, idx)) {
+                let sz = tex.size_vec2();
+                let factor = (preview.width() / sz.x).min(preview.height() / sz.y);
+                ui.painter().image(
+                    tex.id(),
+                    egui::Rect::from_center_size(preview.center(), sz * factor),
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                    Color32::WHITE,
+                );
+            } else {
+                ui.painter().text(
+                    preview.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "Cargando…",
+                    egui::FontId::proportional(12.),
+                    theme.text_muted,
+                );
             }
-        });
+            let mut labels = ui.new_child(egui::UiBuilder::new().max_rect(
+                egui::Rect::from_min_max(r.min + egui::vec2(9., 130.), r.max - egui::vec2(9., 2.)),
+            ));
+            labels.spacing_mut().item_spacing.y = 2.;
+            labels.add(
+                egui::Label::new(RichText::new(&title).strong().size(12.5))
+                    .truncate()
+                    .selectable(false),
+            );
+            labels.add(
+                egui::Label::new(
+                    RichText::new(format!("{} / {total}   ·   {dims}", idx + 1))
+                        .size(11.)
+                        .color(theme.text_secondary),
+                )
+                .truncate()
+                .selectable(false),
+            );
+            let click_resp = click_resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(title);
+            if click_resp.clicked() {
+                actions.push(UiAction::GoToPage(idx));
+            }
+            let total_pages = tab.pages.len();
+            click_resp.context_menu(|ui| {
+                if ui.button("Ir a esta lámina").clicked() {
+                    actions.push(UiAction::GoToPage(idx));
+                    ui.close();
+                }
+                if ui.button("Renombrar etiqueta de lámina...").clicked() {
+                    actions.push(UiAction::OpenDialog(DialogRequest::EditPageLabel {
+                        page_index: idx,
+                    }));
+                    ui.close();
+                }
+                ui.separator();
+                if ui.button("Rotar +90° (Horario)").clicked() {
+                    actions.push(UiAction::RotatePage(idx, 90));
+                    ui.close();
+                }
+                if ui.button("Rotar -90° (Antihorario)").clicked() {
+                    actions.push(UiAction::RotatePage(idx, -90));
+                    ui.close();
+                }
+                ui.separator();
+                if ui.button("Insertar página en blanco después").clicked() {
+                    actions.push(UiAction::InsertBlankPage(idx + 1));
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(total_pages > 1, egui::Button::new("Eliminar esta lámina"))
+                    .clicked()
+                {
+                    actions.push(UiAction::DeletePage(idx));
+                    ui.close();
+                }
+            });
+        }
+    });
 }
 
 fn draw_layers_panel(
@@ -295,8 +316,7 @@ fn draw_layers_panel(
                 .hint_text("Nueva capa...")
                 .desired_width(ui.available_width() - 56.0),
         );
-        let enter_create =
-            te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let enter_create = te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if (ui.button("Crear").clicked() || enter_create) && !new_layer_name.trim().is_empty() {
             let name = new_layer_name.trim().to_string();
             if !tab.layers.iter().any(|l| l.name == name) {
@@ -437,7 +457,7 @@ fn draw_spaces_panel(
             .on_hover_text("Mostrar polígonos de recintos/espacios sobre el plano")
             .changed()
         {
-            tab.dirty = true;
+            tab.mark_edited();
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
@@ -506,16 +526,12 @@ fn draw_spaces_panel(
                     .inner_margin(egui::Margin::same(6))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            let (sw, _) = ui.allocate_exact_size(
-                                egui::vec2(12.0, 12.0),
-                                egui::Sense::hover(),
-                            );
+                            let (sw, _) = ui
+                                .allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
                             ui.painter().rect_filled(
                                 sw,
                                 CornerRadius::same(3),
-                                Color32::from_rgba_unmultiplied(
-                                    color[0], color[1], color[2], 220,
-                                ),
+                                Color32::from_rgba_unmultiplied(color[0], color[1], color[2], 220),
                             );
                             if let Some(sp) = tab.spaces.iter_mut().find(|s| s.id == sid) {
                                 let te = ui.add(
@@ -523,7 +539,7 @@ fn draw_spaces_panel(
                                         .desired_width((ui.available_width() - 32.0).max(80.0)),
                                 );
                                 if te.changed() {
-                                    tab.dirty = true;
+                                    tab.mark_edited();
                                 }
                             }
                             if ui

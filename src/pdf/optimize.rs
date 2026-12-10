@@ -67,6 +67,14 @@ pub fn reduce_pdf_file_size_in_tab(
     tab: &mut DocumentTab,
     preset: OptimizePreset,
 ) -> Result<OptimizeReport, String> {
+    reduce_pdf_file_size_in_tab_with_cancel(tab, preset, || false)
+}
+
+pub(crate) fn reduce_pdf_file_size_in_tab_with_cancel(
+    tab: &mut DocumentTab,
+    preset: OptimizePreset,
+    cancelled: impl Fn() -> bool,
+) -> Result<OptimizeReport, String> {
     let (max_img_side, jpeg_q) = preset.params();
     let bytes_before = tab.raw_pdf_bytes.len();
     let mut doc =
@@ -77,19 +85,22 @@ pub fn reduce_pdf_file_size_in_tab(
 
     let all_ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
     for oid in all_ids {
+        if cancelled() {
+            return Err("Operaci\u{f3}n cancelada.".into());
+        }
         let Some(Object::Stream(stream)) = doc.objects.get_mut(&oid) else {
             continue;
         };
 
-        let is_image = stream
-            .dict
-            .get(b"Subtype")
-            .and_then(|o| o.as_name())
-            .ok()
-            == Some(b"Image");
+        let is_image = stream.dict.get(b"Subtype").and_then(|o| o.as_name()).ok() == Some(b"Image");
         let has_soft_mask = stream.dict.has(b"SMask") || stream.dict.has(b"Mask");
 
-        if is_image && !has_soft_mask {
+        if is_image
+            && !has_soft_mask
+            && !stream.dict.has(b"Decode")
+            && !stream.dict.has(b"DecodeParms")
+            && !stream.dict.has(b"ImageMask")
+        {
             let filter_name = stream
                 .dict
                 .get(b"Filter")
@@ -120,6 +131,7 @@ pub fn reduce_pdf_file_size_in_tab(
 
             // Case A: DCTDecode (JPEG) image -> decode, downsample if > max_img_side, re-encode if smaller
             if filter_name.as_deref() == Some(b"DCTDecode")
+                && cs_name.as_deref() == Some(b"DeviceRGB")
                 && let Ok(img) = image::load_from_memory(&stream.content)
             {
                 let resized = if img.width() > max_img_side || img.height() > max_img_side {
@@ -127,7 +139,7 @@ pub fn reduce_pdf_file_size_in_tab(
                 } else {
                     img
                 };
-                let rgb = resized.to_rgb8();
+                let rgb = resized.into_rgb8();
                 if let Some(new_jpg) = encode_jpeg_rgb(&rgb, jpeg_q)
                     && new_jpg.len() + 64 < stream.content.len()
                 {
@@ -151,9 +163,11 @@ pub fn reduce_pdf_file_size_in_tab(
                 && h >= 64
                 && (filter_name.is_none() || filter_name.as_deref() == Some(b"FlateDecode"))
             {
-                let raw = stream
-                    .decompressed_content()
-                    .unwrap_or_else(|_| stream.content.clone());
+                let raw = if filter_name.is_none() {
+                    stream.content.clone()
+                } else {
+                    stream.decompressed_content().unwrap_or_default()
+                };
                 if raw.len() == (w as usize) * (h as usize) * 3
                     && let Some(rgb_buf) = image::RgbImage::from_raw(w, h, raw)
                 {
@@ -163,7 +177,7 @@ pub fn reduce_pdf_file_size_in_tab(
                     } else {
                         dyn_img
                     };
-                    let rgb_final = resized.to_rgb8();
+                    let rgb_final = resized.into_rgb8();
                     if let Some(new_jpg) = encode_jpeg_rgb(&rgb_final, jpeg_q)
                         && new_jpg.len() + 128 < stream.content.len()
                     {
@@ -195,17 +209,22 @@ pub fn reduce_pdf_file_size_in_tab(
     }
 
     // Compact oversized live MarkupKind::Image & site photo attachments too
-    for m in &mut tab.markups {
+    let mut markups = tab.markups.clone();
+    for m in &mut markups {
+        if cancelled() {
+            return Err("Operaci\u{f3}n cancelada.".into());
+        }
         if let MarkupKind::Image { png_b64, .. } = &mut m.kind
             && let Some(raw) = base64_decode(png_b64)
             && let Ok(img) = image::load_from_memory(&raw)
+            && !img.color().has_alpha()
         {
             let resized = if img.width() > max_img_side || img.height() > max_img_side {
                 img.thumbnail(max_img_side, max_img_side)
             } else {
                 img
             };
-            let rgb = resized.to_rgb8();
+            let rgb = resized.into_rgb8();
             if let Some(jpg) = encode_jpeg_rgb(&rgb, jpeg_q)
                 && jpg.len() + 128 < raw.len()
             {
@@ -223,7 +242,7 @@ pub fn reduce_pdf_file_size_in_tab(
                 } else {
                     img
                 };
-                let rgb = resized.to_rgb8();
+                let rgb = resized.into_rgb8();
                 if let Some(jpg) = encode_jpeg_rgb(&rgb, jpeg_q)
                     && jpg.len() + 128 < raw.len()
                 {
@@ -241,6 +260,10 @@ pub fn reduce_pdf_file_size_in_tab(
     doc.save_to(&mut out)
         .map_err(|e| format!("Error optimizando PDF: {e}"))?;
     let bytes_after = out.len();
+    if cancelled() {
+        return Err("Operaci\u{f3}n cancelada.".into());
+    }
+    tab.markups = markups;
 
     if bytes_after < bytes_before || images_reencoded > 0 || streams_compressed > 0 {
         tab.raw_pdf_bytes = out.into();

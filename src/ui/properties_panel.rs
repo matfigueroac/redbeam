@@ -1,6 +1,4 @@
-use crate::model::custom_columns::{
-    CustomColumnKind, CustomColumnValue, evaluate_column_cell,
-};
+use crate::model::custom_columns::{CustomColumnKind, CustomColumnValue, evaluate_column_cell};
 use crate::model::document::DocumentTab;
 use crate::model::markup::{
     BoxShape, CommentReply, CountStyle, HatchPattern, HyperlinkTarget, LineEnd, LineStyle, Markup,
@@ -11,18 +9,20 @@ use crate::ui::actions::{DialogRequest, UiAction};
 use crate::ui::canvas::fit_callout_text;
 use crate::ui::theme::RedBimTheme;
 use chrono::Utc;
-use eframe::egui::{self, Color32, CornerRadius, Pos2, RichText, Sense, Stroke, TextureHandle, Vec2};
+use eframe::egui::{
+    self, Color32, CornerRadius, Pos2, RichText, Sense, Stroke, TextureHandle, Vec2,
+};
 use std::collections::HashMap;
 use uuid::Uuid;
 
 const QUICK_COLORS: &[[u8; 4]] = &[
-    [229, 57, 53, 255],   // RedBeam Red
-    [37, 99, 235, 255],   // Engineering Blue
-    [22, 163, 74, 255],   // Measurement Green
-    [245, 158, 11, 255],  // Contractor Amber
-    [6, 182, 212, 255],   // Cyan
-    [147, 51, 234, 255],  // Purple
-    [24, 24, 27, 255],    // Dark Charcoal
+    [229, 57, 53, 255],  // RedBeam Red
+    [37, 99, 235, 255],  // Engineering Blue
+    [22, 163, 74, 255],  // Measurement Green
+    [245, 158, 11, 255], // Contractor Amber
+    [6, 182, 212, 255],  // Cyan
+    [147, 51, 234, 255], // Purple
+    [24, 24, 27, 255],   // Dark Charcoal
 ];
 
 const QUICK_LINE_ENDS: &[(LineEnd, &str)] = &[
@@ -322,6 +322,10 @@ pub fn draw_properties_panel(
                             );
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if layer_locked {
+                                ui.label(RichText::new("Capa bloqueada").color(theme.accent_amber));
+                                return;
+                            }
                             let lock_lbl = if m.locked { "🔒 Bloq." } else { "🔓 Libre" };
                             if segmented_pill(
                                 ui,
@@ -1568,7 +1572,7 @@ pub fn draw_properties_panel(
 
     if changed {
         let locked_changed = m.locked != orig.locked;
-        if was_locked && !locked_changed {
+        if layer_locked || (was_locked && !locked_changed) {
             // Markup or its layer is locked; ignore edits other than toggling lock
             return;
         }
@@ -1588,7 +1592,8 @@ pub fn draw_properties_panel(
             tab.markups[idx].locked = m.locked;
             tab.markups[idx].modified_at = now;
         } else {
-            if m.text_content() != orig.text_content() || m.style.font_size != orig.style.font_size {
+            if m.text_content() != orig.text_content() || m.style.font_size != orig.style.font_size
+            {
                 fit_callout_text(ui.ctx(), &mut m, false);
             }
             tab.markups[idx] = m.clone();

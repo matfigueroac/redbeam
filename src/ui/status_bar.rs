@@ -7,10 +7,12 @@ use crate::ui::icons::{IconKind, icon_button};
 use crate::ui::theme::RedBimTheme;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke};
 
+#[allow(clippy::too_many_arguments)]
 pub fn draw_status_bar(
     ui: &mut egui::Ui,
     tab: Option<&DocumentTab>,
     active_tool: ActiveTool,
+    focus_mode: bool,
     settings: &mut AppSettings,
     theme: &RedBimTheme,
     actions: &mut Vec<UiAction>,
@@ -19,6 +21,20 @@ pub fn draw_status_bar(
         ui.spacing_mut().item_spacing.x = 4.0;
 
         if let Some(tab) = tab {
+            if ui
+                .selectable_label(
+                    focus_mode,
+                    if focus_mode {
+                        "Volver · F11"
+                    } else {
+                        "Enfoque"
+                    },
+                )
+                .on_hover_text("Ocultar o restaurar las herramientas (F11)")
+                .clicked()
+            {
+                actions.push(UiAction::ToggleFocusMode);
+            }
             let split = tab.split_mode;
             if icon_button(
                 ui,
@@ -48,10 +64,7 @@ pub fn draw_status_bar(
             }
             if split != SplitViewMode::None {
                 let sync_btn = ui
-                    .selectable_label(
-                        tab.sync_split_views,
-                        RichText::new("🔗 Sinc.").size(11.0),
-                    )
+                    .selectable_label(tab.sync_split_views, RichText::new("🔗 Sinc.").size(11.0))
                     .on_hover_text("Sincronizar desplazamiento y zoom entre paneles divididos");
                 if sync_btn.clicked() {
                     actions.push(UiAction::ToggleSyncSplitViews);
@@ -174,7 +187,8 @@ pub fn draw_status_bar(
             } else if !is_focused {
                 page_buf = (cur_page + 1).to_string();
             }
-            ui.ctx().data_mut(|d| d.insert_temp(page_input_id, page_buf));
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(page_input_id, page_buf));
             ui.label(
                 RichText::new(format!("/ {total_pages}"))
                     .size(11.5)
@@ -199,12 +213,16 @@ pub fn draw_status_bar(
                     theme.text_muted
                 };
                 if ui
-                    .add(
-                        egui::Button::new(RichText::new(lbl_text).size(11.0).color(lbl_color))
+                    .add_sized(
+                        [(ui.available_width() - 398.).clamp(40., 220.), 22.],
+                        egui::Button::new(RichText::new(lbl_text).size(12.0).color(lbl_color))
+                            .truncate()
                             .fill(theme.control_bg)
                             .corner_radius(CornerRadius::same(4)),
                     )
-                    .on_hover_text("Etiqueta de lámina (clic para editar, ej: ARQ-01 · Planta Cubierta)")
+                    .on_hover_text(
+                        "Etiqueta de lámina (clic para editar, ej: ARQ-01 · Planta Cubierta)",
+                    )
                     .clicked()
                 {
                     actions.push(UiAction::OpenDialog(DialogRequest::EditPageLabel {
@@ -222,7 +240,11 @@ pub fn draw_status_bar(
                         settings.sheet_display_unit,
                     );
                     if ui
-                        .button(RichText::new(dim_str).size(11.5).color(theme.text_secondary))
+                        .button(
+                            RichText::new(dim_str)
+                                .size(11.5)
+                                .color(theme.text_secondary),
+                        )
                         .on_hover_text("Tamaño de lámina (clic para alternar mm / cm / in)")
                         .clicked()
                     {
@@ -267,7 +289,9 @@ pub fn draw_status_bar(
                         })
                         .inner;
                     if resp
-                        .on_hover_text("Clic para configurar o calibrar escala (métrico Chile / imperial)")
+                        .on_hover_text(
+                            "Clic para configurar o calibrar escala (métrico Chile / imperial)",
+                        )
                         .clicked()
                     {
                         actions.push(UiAction::OpenDialog(DialogRequest::SetScale));
@@ -353,7 +377,7 @@ pub fn draw_status_bar(
             });
         } else {
             ui.label(
-                RichText::new("Arrastre uno o más PDF a esta ventana para abrirlos.")
+                RichText::new("Ctrl+O   Abrir PDF      ·      Ctrl+K   Paleta de comandos")
                     .size(11.5)
                     .color(theme.text_muted),
             );

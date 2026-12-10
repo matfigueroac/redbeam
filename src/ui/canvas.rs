@@ -1,6 +1,7 @@
 use crate::geometry::hit_test::{
-    HandleKind, apply_handle_drag, box_rect_anchor, callout_landing, hit_test_handle, hit_test_markup,
-    is_measure_length_offset_drag_hit, list_handles, markup_bounds, translate_markup,
+    HandleKind, apply_handle_drag, box_rect_anchor, callout_landing, hit_test_handle,
+    hit_test_markup, is_measure_length_offset_drag_hit, list_handles, markup_bounds,
+    translate_markup,
 };
 use crate::geometry::math::{
     PageTransform, Point2, Rect2, angle_three_points_deg, clip_hatch_lines,
@@ -11,7 +12,7 @@ use crate::geometry::snap::{
     SnapIndex, SnapKind, SnapResult, apply_ortho_constraint, apply_soft_hv_snap,
     find_best_snap_excluding,
 };
-use crate::model::document::{AlignKind, DocumentTab, SpaceRegion, SplitViewMode};
+use crate::model::document::{AlignKind, CameraState, DocumentTab, SpaceRegion, SplitViewMode};
 use crate::model::markup::{
     BoxShape, CountStyle, HatchPattern, HyperlinkTarget, LineEnd, LineStyle, Markup, MarkupKind,
     MarkupStatus, MarkupStyle, MeasurementOptions, NoteIcon,
@@ -29,6 +30,9 @@ use eframe::egui::{
 };
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
+
+mod detail;
+use detail::TileArea;
 
 #[derive(Clone)]
 pub struct CachedTile {
@@ -165,7 +169,9 @@ impl CanvasState {
         if changed {
             tab.push_undo();
             let markup = &mut tab.markups[index];
-            if edit.subtitle && let MarkupKind::Stamp { subtitle, .. } = &mut markup.kind {
+            if edit.subtitle
+                && let MarkupKind::Stamp { subtitle, .. } = &mut markup.kind
+            {
                 *subtitle = edit.text;
                 markup.modified_at = chrono::Utc::now();
             } else {
@@ -185,6 +191,12 @@ impl CanvasState {
     }
 }
 
+pub struct PendingTile {
+    pub crop: Rect2,
+    pub size: (u16, u16),
+    pub generation: u64,
+}
+
 pub struct TileRequest {
     pub doc_id: Uuid,
     pub page_index: usize,
@@ -197,7 +209,7 @@ pub struct TileRequest {
 pub struct CanvasResources<'a> {
     pub base_textures: &'a HashMap<(Uuid, usize), TextureHandle>,
     pub tile_textures: &'a HashMap<(Uuid, usize, bool), CachedTile>,
-    pub in_flight_tiles: &'a HashMap<(Uuid, usize, bool), (Rect2, u16, u16)>,
+    pub in_flight_tiles: &'a HashMap<(Uuid, usize, bool), PendingTile>,
     pub thumb_textures: &'a HashMap<(Uuid, usize), TextureHandle>,
     pub image_textures: &'a HashMap<Uuid, TextureHandle>,
     pub snap_indices: &'a HashMap<(Uuid, usize), SnapIndex>,
@@ -243,40 +255,110 @@ pub fn draw_document_workspace(
         }
         SplitViewMode::Vertical => {
             let half = full_rect.width() * 0.5;
-            let left_r = Rect::from_min_max(full_rect.min, Pos2::new(full_rect.min.x + half - 2.0, full_rect.max.y));
-            let right_r = Rect::from_min_max(Pos2::new(full_rect.min.x + half + 2.0, full_rect.min.y), full_rect.max);
-            let active_r = if tab.active_pane_secondary { right_r } else { left_r };
+            let left_r = Rect::from_min_max(
+                full_rect.min,
+                Pos2::new(full_rect.min.x + half - 2.0, full_rect.max.y),
+            );
+            let right_r = Rect::from_min_max(
+                Pos2::new(full_rect.min.x + half + 2.0, full_rect.min.y),
+                full_rect.max,
+            );
+            let active_r = if tab.active_pane_secondary {
+                right_r
+            } else {
+                left_r
+            };
             canvas.last_viewport_size = (active_r.width() as f64, active_r.height() as f64);
             draw_canvas_pane(
-                ui, left_r, false, tab, canvas, active_tool, default_style, default_meas_opts,
-                settings, &res, theme, actions, tile_requests,
+                ui,
+                left_r,
+                false,
+                tab,
+                canvas,
+                active_tool,
+                default_style,
+                default_meas_opts,
+                settings,
+                &res,
+                theme,
+                actions,
+                tile_requests,
             );
             ui.painter().line_segment(
-                [Pos2::new(full_rect.min.x + half, full_rect.min.y), Pos2::new(full_rect.min.x + half, full_rect.max.y)],
+                [
+                    Pos2::new(full_rect.min.x + half, full_rect.min.y),
+                    Pos2::new(full_rect.min.x + half, full_rect.max.y),
+                ],
                 Stroke::new(2.0, theme.border_strong),
             );
             draw_canvas_pane(
-                ui, right_r, true, tab, canvas, active_tool, default_style, default_meas_opts,
-                settings, &res, theme, actions, tile_requests,
+                ui,
+                right_r,
+                true,
+                tab,
+                canvas,
+                active_tool,
+                default_style,
+                default_meas_opts,
+                settings,
+                &res,
+                theme,
+                actions,
+                tile_requests,
             );
         }
         SplitViewMode::Horizontal => {
             let half = full_rect.height() * 0.5;
-            let top_r = Rect::from_min_max(full_rect.min, Pos2::new(full_rect.max.x, full_rect.min.y + half - 2.0));
-            let bot_r = Rect::from_min_max(Pos2::new(full_rect.min.x, full_rect.min.y + half + 2.0), full_rect.max);
-            let active_r = if tab.active_pane_secondary { bot_r } else { top_r };
+            let top_r = Rect::from_min_max(
+                full_rect.min,
+                Pos2::new(full_rect.max.x, full_rect.min.y + half - 2.0),
+            );
+            let bot_r = Rect::from_min_max(
+                Pos2::new(full_rect.min.x, full_rect.min.y + half + 2.0),
+                full_rect.max,
+            );
+            let active_r = if tab.active_pane_secondary {
+                bot_r
+            } else {
+                top_r
+            };
             canvas.last_viewport_size = (active_r.width() as f64, active_r.height() as f64);
             draw_canvas_pane(
-                ui, top_r, false, tab, canvas, active_tool, default_style, default_meas_opts,
-                settings, &res, theme, actions, tile_requests,
+                ui,
+                top_r,
+                false,
+                tab,
+                canvas,
+                active_tool,
+                default_style,
+                default_meas_opts,
+                settings,
+                &res,
+                theme,
+                actions,
+                tile_requests,
             );
             ui.painter().line_segment(
-                [Pos2::new(full_rect.min.x, full_rect.min.y + half), Pos2::new(full_rect.max.x, full_rect.min.y + half)],
+                [
+                    Pos2::new(full_rect.min.x, full_rect.min.y + half),
+                    Pos2::new(full_rect.max.x, full_rect.min.y + half),
+                ],
                 Stroke::new(2.0, theme.border_strong),
             );
             draw_canvas_pane(
-                ui, bot_r, true, tab, canvas, active_tool, default_style, default_meas_opts,
-                settings, &res, theme, actions, tile_requests,
+                ui,
+                bot_r,
+                true,
+                tab,
+                canvas,
+                active_tool,
+                default_style,
+                default_meas_opts,
+                settings,
+                &res,
+                theme,
+                actions,
+                tile_requests,
             );
         }
     }
@@ -296,8 +378,8 @@ pub fn draw_document_workspace(
         } else if cur_sec != prev_sec {
             tab.camera.zoom = tab.secondary_camera.zoom;
             tab.camera.pan = tab.secondary_camera.pan;
-            tab.camera.fit_page =
-                tab.secondary_camera.fit_page && tab.secondary_camera.page_index == tab.camera.page_index;
+            tab.camera.fit_page = tab.secondary_camera.fit_page
+                && tab.secondary_camera.page_index == tab.camera.page_index;
         }
     }
 }
@@ -326,7 +408,10 @@ fn draw_canvas_pane(
     pane_ui.set_clip_rect(pane_rect);
 
     let resp = pane_ui.allocate_rect(pane_rect, Sense::click_and_drag());
-    if !res.modal_open && (resp.clicked() || resp.drag_started()) && tab.active_pane_secondary != is_secondary {
+    if !res.modal_open
+        && (resp.clicked() || resp.drag_started())
+        && tab.active_pane_secondary != is_secondary
+    {
         tab.active_pane_secondary = is_secondary;
         canvas.creation = None;
         canvas.drag = None;
@@ -358,10 +443,25 @@ fn draw_canvas_pane(
         cam.pan = Point2::new(-pad_x, -pad_y);
     }
 
-    // Handle smooth mouse wheel zoom anchored at cursor (60/120fps exponential ease)
+    let is_active_pane =
+        tab.split_mode == SplitViewMode::None || tab.active_pane_secondary == is_secondary;
+    let previous_pan = cam.pan;
+    let panning = is_active_pane
+        && !res.modal_open
+        && canvas.inline_edit.is_none()
+        && handle_pan_input(
+            &pane_ui,
+            &resp,
+            canvas,
+            cam,
+            *active_tool == ActiveTool::Pan,
+        );
+    let pan_movement = cam.pan - previous_pan;
+
+    // Handle smooth mouse wheel zoom anchored at cursor.
     let pointer_pos = pane_ui.input(|i| i.pointer.hover_pos());
     let hovered = !res.modal_open && resp.contains_pointer();
-    if hovered && canvas.inline_edit.is_none() {
+    if hovered && !panning && canvas.inline_edit.is_none() {
         let scroll = pane_ui.input(|i| i.smooth_scroll_delta);
         if scroll.y.abs() > 0.1 {
             cam.fit_page = false;
@@ -375,7 +475,8 @@ fn draw_canvas_pane(
                 pan_x: cam.pan.x,
                 pan_y: cam.pan.y,
             };
-            let before_pt = before_xf.screen_to_page(anchor_screen.x as f64, anchor_screen.y as f64);
+            let before_pt =
+                before_xf.screen_to_page(anchor_screen.x as f64, anchor_screen.y as f64);
             let factor = (1.0 + scroll.y as f64 * 0.0022).clamp(0.72, 1.38);
             let base_target = canvas
                 .smooth_zoom
@@ -400,18 +501,25 @@ fn draw_canvas_pane(
                 anchor_page_pt: before_pt,
                 anchor_screen,
             });
-            canvas.last_zoom_activity = Some(std::time::Instant::now());
+            if pane_ui.input(|i| {
+                i.events.iter().any(|event| {
+                    matches!(event, egui::Event::MouseWheel { delta, .. } if delta.y != 0.0)
+                })
+            }) {
+                canvas.last_zoom_activity = Some(std::time::Instant::now());
+            }
         }
     }
 
     if let Some(anim) = canvas.smooth_zoom.clone() {
         let dt = pane_ui.input(|i| i.stable_dt).clamp(0.001, 0.05) as f64;
-        let alpha = 1.0 - (-18.0 * dt).exp();
         match anim {
-            CameraAnim::WheelZoom { is_secondary: sec, .. }
-            | CameraAnim::GlideTo { is_secondary: sec, .. }
-                if sec == is_secondary && cam.fit_page =>
-            {
+            CameraAnim::WheelZoom {
+                is_secondary: sec, ..
+            }
+            | CameraAnim::GlideTo {
+                is_secondary: sec, ..
+            } if sec == is_secondary && cam.fit_page => {
                 canvas.smooth_zoom = None;
             }
             CameraAnim::WheelZoom {
@@ -420,6 +528,7 @@ fn draw_canvas_pane(
                 anchor_screen,
                 anchor_page_pt,
             } if sec == is_secondary => {
+                let alpha = 1.0 - (-24.0 * dt).exp();
                 let next_zoom = cam.zoom + (target_zoom - cam.zoom) * alpha;
                 if (target_zoom - next_zoom).abs() < 0.0005 * next_zoom.max(0.1) {
                     cam.zoom = target_zoom;
@@ -427,18 +536,18 @@ fn draw_canvas_pane(
                 } else {
                     cam.zoom = next_zoom;
                     pane_ui.ctx().request_repaint();
-                    canvas.last_zoom_activity = Some(std::time::Instant::now());
                 }
                 cam.pan.x = anchor_page_pt.x
                     - (anchor_screen.x as f64 - pane_rect.left() as f64) / cam.zoom;
-                cam.pan.y = anchor_page_pt.y
-                    - (anchor_screen.y as f64 - pane_rect.top() as f64) / cam.zoom;
+                cam.pan.y =
+                    anchor_page_pt.y - (anchor_screen.y as f64 - pane_rect.top() as f64) / cam.zoom;
             }
             CameraAnim::GlideTo {
                 is_secondary: sec,
                 target_zoom,
                 target_pan,
             } if sec == is_secondary => {
+                let alpha = 1.0 - (-18.0 * dt).exp();
                 let next_zoom = cam.zoom + (target_zoom - cam.zoom) * alpha;
                 let next_pan = cam.pan.lerp(target_pan, alpha);
                 let zoom_done = (target_zoom - next_zoom).abs() < 0.0005 * next_zoom.max(0.1);
@@ -451,7 +560,6 @@ fn draw_canvas_pane(
                     cam.zoom = next_zoom;
                     cam.pan = next_pan;
                     pane_ui.ctx().request_repaint();
-                    canvas.last_zoom_activity = Some(std::time::Instant::now());
                 }
             }
             _ => {}
@@ -484,7 +592,9 @@ fn draw_canvas_pane(
         (1.0, 1.5, if is_dark { 58 } else { 28 }),
     ] {
         painter.rect_filled(
-            page_screen_rect.expand(expand).translate(Vec2::new(0.0, dy)),
+            page_screen_rect
+                .expand(expand)
+                .translate(Vec2::new(0.0, dy)),
             CornerRadius::same(2),
             Color32::from_rgba_unmultiplied(0, 0, 0, alpha),
         );
@@ -496,15 +606,22 @@ fn draw_canvas_pane(
     let full_uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     if let Some(tex) = base_tex {
         // Smooth fade-in of the crisp base render over the low-res preview
-        let fade = pane_ui
-            .ctx()
-            .animate_bool_with_time(egui::Id::unique(("base_fade", tab.id, page_idx)), true, 0.18);
+        let fade = pane_ui.ctx().animate_bool_with_time(
+            egui::Id::unique(("base_fade", tab.id, page_idx)),
+            true,
+            0.18,
+        );
         if fade < 1.0
             && let Some(thumb) = res.thumb_textures.get(&(tab.id, page_idx))
         {
             painter.image(thumb.id(), page_screen_rect, full_uv, Color32::WHITE);
         }
-        painter.image(tex.id(), page_screen_rect, full_uv, Color32::WHITE.gamma_multiply(fade));
+        painter.image(
+            tex.id(),
+            page_screen_rect,
+            full_uv,
+            Color32::WHITE.gamma_multiply(fade),
+        );
     } else {
         // Instant low-res preview while the high-quality page renders in background
         if let Some(thumb) = res.thumb_textures.get(&(tab.id, page_idx)) {
@@ -522,82 +639,76 @@ fn draw_canvas_pane(
             .collect();
         painter.circle_filled(c, r + 8.0, Color32::from_rgba_unmultiplied(15, 23, 42, 150));
         painter.add(egui::Shape::line(pts, Stroke::new(3.0, theme.accent_red)));
-        pane_ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+        pane_ui
+            .ctx()
+            .request_repaint_after(std::time::Duration::from_millis(16));
     }
 
-    // High-resolution viewport tile when zoomed in deeply
-    let pixels_per_point = cam.zoom * pane_ui.ctx().pixels_per_point() as f64;
-    if pixels_per_point > 1.35 && pane_rect.intersects(page_screen_rect) {
-        let vis_screen = pane_rect.intersect(page_screen_rect);
-        let vis_min = xf.screen_to_page(vis_screen.left() as f64, vis_screen.top() as f64);
-        let vis_max = xf.screen_to_page(vis_screen.right() as f64, vis_screen.bottom() as f64);
-        let crop_rect = Rect2::from_min_max(
-            Point2::new(vis_min.x.max(0.0), vis_min.y.max(0.0)),
-            Point2::new(vis_max.x.min(page.width_pt), vis_max.y.min(page.height_pt)),
-        );
+    // Keep visible detail while the next crop is rendering.
+    let pixels_per_point = f64::from(pane_ui.ctx().pixels_per_point());
+    let tile_key = (tab.id, page_idx, is_secondary);
+    let tile = res.tile_textures.get(&tile_key);
+    let pending = res.in_flight_tiles.get(&tile_key);
+    if let Some(detail) = TileArea::new(xf, pane_rect.size(), pixels_per_point)
+        && let Some(tile) = tile
+        && tile.crop_rect_pt.intersects(detail.visible)
+    {
+        let bounds = screen_rect(xf, tile.crop_rect_pt);
+        painter.image(tile.texture.id(), bounds, full_uv, Color32::WHITE);
+    }
 
-        let padded = crop_rect.expand(crop_rect.width().max(crop_rect.height()) * 0.15);
-        let clamped = Rect2::from_min_max(
-            Point2::new(padded.min_x.max(0.0), padded.min_y.max(0.0)),
-            Point2::new(padded.max_x.min(page.width_pt), padded.max_y.min(page.height_pt)),
-        );
-        let out_w = ((clamped.width() * pixels_per_point).round() as u32).clamp(64, 2200) as u16;
-        let out_h = ((clamped.height() * pixels_per_point).round() as u32).clamp(64, 2200) as u16;
-        // Compare against post-clamp effective resolution so HiDPI/large sheets never loop forever!
-        let effective_ppp = (out_w as f64 / clamped.width().max(1.0))
-            .min(out_h as f64 / clamped.height().max(1.0));
-
-        let tile_key = (tab.id, page_idx, is_secondary);
-        let mut need_tile = true;
-        if let Some(tile) = res.tile_textures.get(&tile_key) {
-            let covers = tile.crop_rect_pt.min_x <= crop_rect.min_x + 1.0
-                && tile.crop_rect_pt.min_y <= crop_rect.min_y + 1.0
-                && tile.crop_rect_pt.max_x >= crop_rect.max_x - 1.0
-                && tile.crop_rect_pt.max_y >= crop_rect.max_y - 1.0;
-            let res_ok =
-                (tile.scale_px_per_pt - effective_ppp).abs() / effective_ppp.max(0.1) < 0.25;
-            if covers && res_ok {
-                need_tile = false;
-            }
-            if covers {
-                let (ttl_x, ttl_y) = xf.page_to_screen(tile.crop_rect_pt.min());
-                let (tbr_x, tbr_y) = xf.page_to_screen(tile.crop_rect_pt.max());
-                painter.image(
-                    tile.texture.id(),
-                    Rect::from_min_max(Pos2::new(ttl_x, ttl_y), Pos2::new(tbr_x, tbr_y)),
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
-                );
-            }
-        }
-        let already_in_flight = res.in_flight_tiles.get(&tile_key).is_some_and(|(r, w, h)| {
-            (r.min_x - clamped.min_x).abs() < 2.0
-                && (r.min_y - clamped.min_y).abs() < 2.0
-                && (r.max_x - clamped.max_x).abs() < 2.0
-                && (r.max_y - clamped.max_y).abs() < 2.0
-                && *w == out_w
-                && *h == out_h
-        });
-        let zoom_settled = canvas.smooth_zoom.is_none()
-            && canvas
+    // Request the destination of the zoom while the camera is still easing.
+    let target = match canvas.smooth_zoom.as_ref() {
+        Some(CameraAnim::WheelZoom {
+            is_secondary: pane,
+            target_zoom,
+            anchor_screen,
+            anchor_page_pt,
+        }) if *pane == is_secondary => {
+            let quiet = std::time::Duration::from_millis(45);
+            let elapsed = canvas
                 .last_zoom_activity
-                .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(90));
-        if need_tile && !already_in_flight && crop_rect.width() > 2.0 && crop_rect.height() > 2.0 {
-            if zoom_settled {
-                tile_requests.push(TileRequest {
-                    doc_id: tab.id,
-                    page_index: page_idx,
-                    is_secondary,
-                    crop_rect_pt: clamped,
-                    out_w,
-                    out_h,
-                });
+                .map_or(quiet, |time| time.elapsed());
+            if elapsed >= quiet && (target_zoom - xf.scale).abs() <= target_zoom * 0.16 {
+                Some(PageTransform {
+                    scale: *target_zoom,
+                    pan_x: anchor_page_pt.x
+                        - f64::from(anchor_screen.x - pane_rect.left()) / target_zoom,
+                    pan_y: anchor_page_pt.y
+                        - f64::from(anchor_screen.y - pane_rect.top()) / target_zoom,
+                    ..xf
+                })
             } else {
-                pane_ui
-                    .ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(95));
+                None
             }
         }
+        Some(CameraAnim::GlideTo {
+            is_secondary: pane,
+            target_zoom,
+            target_pan,
+        }) if *pane == is_secondary => Some(PageTransform {
+            scale: *target_zoom,
+            pan_x: target_pan.x,
+            pan_y: target_pan.y,
+            ..xf
+        }),
+        Some(_) if tab.sync_split_views && tab.split_mode != SplitViewMode::None => None,
+        _ => Some(xf),
+    };
+    if let Some(target) = target
+        && let Some(area) = TileArea::new(target, pane_rect.size(), pixels_per_point)
+        && !tile.is_some_and(|tile| area.covered_by(tile.crop_rect_pt, tile.scale_px_per_pt))
+        && !pending.is_some_and(|pending| panning || area.covered_by_pending(pending))
+    {
+        let (crop_rect_pt, (out_w, out_h)) = area.raster_bounds(pan_movement);
+        tile_requests.push(TileRequest {
+            doc_id: tab.id,
+            page_index: page_idx,
+            is_secondary,
+            crop_rect_pt,
+            out_w,
+            out_h,
+        });
     }
 
     // Dimmer overlay (fades blueprint lines so markups stand out!)
@@ -611,14 +722,19 @@ fn draw_canvas_pane(
     }
 
     // Optional grid overlay
-    let grid_step_pt = page.scale.meters_to_pt_avg(settings.grid_spacing_meters.max(0.05));
+    let grid_step_pt = page
+        .scale
+        .meters_to_pt_avg(settings.grid_spacing_meters.max(0.05));
     if settings.show_grid && grid_step_pt * cam.zoom >= 8.0 {
         let gcol = Color32::from_rgba_unmultiplied(56, 189, 248, 45);
         let mut x = 0.0;
         while x <= page.width_pt {
             let (sx, _) = xf.page_to_screen(Point2::new(x, 0.0));
             painter.line_segment(
-                [Pos2::new(sx, page_screen_rect.top()), Pos2::new(sx, page_screen_rect.bottom())],
+                [
+                    Pos2::new(sx, page_screen_rect.top()),
+                    Pos2::new(sx, page_screen_rect.bottom()),
+                ],
                 Stroke::new(1.0, gcol),
             );
             x += grid_step_pt;
@@ -627,7 +743,10 @@ fn draw_canvas_pane(
         while y <= page.height_pt {
             let (_, sy) = xf.page_to_screen(Point2::new(0.0, y));
             painter.line_segment(
-                [Pos2::new(page_screen_rect.left(), sy), Pos2::new(page_screen_rect.right(), sy)],
+                [
+                    Pos2::new(page_screen_rect.left(), sy),
+                    Pos2::new(page_screen_rect.right(), sy),
+                ],
                 Stroke::new(1.0, gcol),
             );
             y += grid_step_pt;
@@ -644,7 +763,13 @@ fn draw_canvas_pane(
             CornerRadius::ZERO,
             Color32::from_rgba_unmultiplied(37, 99, 235, 16),
         );
-        draw_dashed_rect(&painter, vr, Stroke::new(1.3, Color32::from_rgb(37, 99, 235)), 8.0, 5.0);
+        draw_dashed_rect(
+            &painter,
+            vr,
+            Stroke::new(1.3, Color32::from_rgb(37, 99, 235)),
+            8.0,
+            5.0,
+        );
         let badge = format!("Viewport: {} ({})", vp.name, vp.scale.label());
         painter.text(
             Pos2::new(vr.left() + 6.0, vr.top() + 4.0),
@@ -733,7 +858,6 @@ fn draw_canvas_pane(
     } else {
         Vec::new()
     };
-    let is_active_pane = tab.split_mode == SplitViewMode::None || tab.active_pane_secondary == is_secondary;
     for m in &tab.markups {
         if m.page_index != page_idx || !tab.is_layer_visible(&m.layer) {
             continue;
@@ -750,7 +874,10 @@ fn draw_canvas_pane(
             &doc_totals,
             res.image_textures,
             theme,
-            canvas.inline_edit.as_ref().filter(|edit| is_active_pane && edit.id == m.id),
+            canvas
+                .inline_edit
+                .as_ref()
+                .filter(|edit| is_active_pane && edit.id == m.id),
         );
     }
 
@@ -808,7 +935,7 @@ fn draw_canvas_pane(
     }
 
     // Only process editing interactions in active pane (skip while modal or inline editor is active)
-    if is_active_pane && !res.modal_open && canvas.inline_edit.is_none() {
+    if !panning && is_active_pane && !res.modal_open && canvas.inline_edit.is_none() {
         if active_tool.is_measurement() && !page.scale.is_set {
             draw_uncalibrated_scale_banner(pane_ui.ctx(), pane_rect, theme, actions);
         }
@@ -834,14 +961,15 @@ fn draw_canvas_pane(
 
     if is_active_pane && !res.modal_open {
         if canvas.inline_edit.is_none() && canvas.drag.is_none() && canvas.creation.is_none() {
-            draw_selected_arrow_style(
-                pane_ui.ctx(), pane_rect, xf, page_idx, tab, theme, actions,
-            );
+            draw_selected_arrow_style(pane_ui.ctx(), pane_rect, xf, page_idx, tab, theme, actions);
         }
         draw_inline_text_editor(&mut pane_ui, pane_rect, xf, page_idx, tab, canvas, theme);
     }
 
-    if hovered && canvas.inline_edit.is_none() && canvas.drag.is_none() && canvas.creation.is_none()
+    if hovered
+        && canvas.inline_edit.is_none()
+        && canvas.drag.is_none()
+        && canvas.creation.is_none()
         && let Some(pointer) = pointer_pos
         && !pane_ui.input(|i| i.pointer.any_down())
     {
@@ -862,7 +990,9 @@ fn draw_note_preview(
     pointer: Pos2,
 ) {
     for note in tab.markups.iter().rev() {
-        let MarkupKind::Note { pos } = note.kind else { continue };
+        let MarkupKind::Note { pos } = note.kind else {
+            continue;
+        };
         if note.page_index != page_index || !tab.is_layer_visible(&note.layer) {
             continue;
         }
@@ -871,7 +1001,10 @@ fn draw_note_preview(
             let text = note.comment.trim();
             if !text.is_empty() {
                 egui::Tooltip::always_open(
-                    canvas.ctx.clone(), canvas.layer_id, canvas.id.with(("note_preview", note.id)), pin,
+                    canvas.ctx.clone(),
+                    canvas.layer_id,
+                    canvas.id.with(("note_preview", note.id)),
+                    pin,
                 )
                 .width(280.0)
                 .show(|ui| ui.add(egui::Label::new(text).wrap()));
@@ -902,24 +1035,37 @@ fn draw_selected_arrow_style(
         return;
     };
     let arrow = &tab.markups[index];
-    let layer_locked = tab.layers.iter().any(|layer| layer.name == arrow.layer && layer.locked);
+    let layer_locked = tab
+        .layers
+        .iter()
+        .any(|layer| layer.name == arrow.layer && layer.locked);
     let locked = tab.is_markup_locked(arrow);
     let [r, g, b, _] = arrow.style.stroke_color;
     let mut rgb = [r, g, b];
-    let bounds = screen_rect(xf, markup_bounds(arrow)).expand(4.0).intersect(pane);
+    let bounds = screen_rect(xf, markup_bounds(arrow))
+        .expand(4.0)
+        .intersect(pane);
     if !bounds.is_positive() || pane.width() < 166.0 {
         return;
     }
 
     let above = bounds.top() - pane.top() >= 46.0;
-    let anchor_y = if above { bounds.top() - 5.0 } else { bounds.bottom() + 5.0 };
+    let anchor_y = if above {
+        bounds.top() - 5.0
+    } else {
+        bounds.bottom() + 5.0
+    };
     let anchor = egui::pos2(bounds.center().x, anchor_y);
     let mut color_changed = false;
     egui::Area::new(egui::Id::unique(("selected_arrow_style", tab.id, *id)))
         .order(egui::Order::Foreground)
         .fade_in(false)
         .fixed_pos(anchor)
-        .pivot(if above { egui::Align2::CENTER_BOTTOM } else { egui::Align2::CENTER_TOP })
+        .pivot(if above {
+            egui::Align2::CENTER_BOTTOM
+        } else {
+            egui::Align2::CENTER_TOP
+        })
         .constrain_to(pane.shrink(5.0))
         .default_width(152.0)
         .show(ctx, |ui| {
@@ -929,19 +1075,51 @@ fn draw_selected_arrow_style(
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 3.0;
-                        color_changed = ui.add_enabled_ui(!locked, |ui| {
-                            ui.spacing_mut().interact_size = egui::vec2(27.0, 26.0);
-                            ui.color_edit_button_srgb(&mut rgb)
-                                .on_hover_text("Color de la flecha")
-                                .changed()
-                        }).inner;
+                        color_changed = ui
+                            .add_enabled_ui(!locked, |ui| {
+                                ui.spacing_mut().interact_size = egui::vec2(27.0, 26.0);
+                                ui.color_edit_button_srgb(&mut rgb)
+                                    .on_hover_text("Color de la flecha")
+                                    .changed()
+                            })
+                            .inner;
                         for (icon, label, enabled, action) in [
-                            (IconKind::Duplicate, "Duplicar", !locked, UiAction::DuplicateSelected),
-                            (IconKind::Lock, if locked { "Desbloquear" } else { "Bloquear" }, !layer_locked, UiAction::ToggleLockSelected),
-                            (IconKind::Properties, "Propiedades de la flecha", true, UiAction::ShowMarkupProperties),
-                            (IconKind::Trash, "Eliminar", !locked, UiAction::DeleteSelected),
+                            (
+                                IconKind::Duplicate,
+                                "Duplicar",
+                                !locked,
+                                UiAction::DuplicateSelected,
+                            ),
+                            (
+                                IconKind::Lock,
+                                if locked { "Desbloquear" } else { "Bloquear" },
+                                !layer_locked,
+                                UiAction::ToggleLockSelected,
+                            ),
+                            (
+                                IconKind::Properties,
+                                "Propiedades de la flecha",
+                                true,
+                                UiAction::ShowMarkupProperties,
+                            ),
+                            (
+                                IconKind::Trash,
+                                "Eliminar",
+                                !locked,
+                                UiAction::DeleteSelected,
+                            ),
                         ] {
-                            if icon_button(ui, 26.0, icon, locked && icon == IconKind::Lock, enabled, label, theme).clicked() {
+                            if icon_button(
+                                ui,
+                                26.0,
+                                icon,
+                                locked && icon == IconKind::Lock,
+                                enabled,
+                                label,
+                                theme,
+                            )
+                            .clicked()
+                            {
                                 actions.push(action);
                             }
                         }
@@ -984,7 +1162,10 @@ fn draw_inline_text_editor(
     let mut commit = commit_key;
 
     let on_current_page = m.page_index == page_idx && tab.is_layer_visible(&m.layer);
-    if !cancel && on_current_page && let MarkupKind::Note { pos } = m.kind {
+    if !cancel
+        && on_current_page
+        && let MarkupKind::Note { pos } = m.kind
+    {
         let (x, y) = xf.page_to_screen(pos);
         (commit, cancel) = draw_note_editor(ui, pane_rect, egui::pos2(x, y), edit, theme);
         commit |= commit_key;
@@ -1084,7 +1265,11 @@ fn draw_note_editor(
         .order(egui::Order::Foreground)
         .fade_in(false)
         .fixed_pos(anchor)
-        .pivot(if above { egui::Align2::LEFT_BOTTOM } else { egui::Align2::LEFT_TOP })
+        .pivot(if above {
+            egui::Align2::LEFT_BOTTOM
+        } else {
+            egui::Align2::LEFT_TOP
+        })
         .constrain_to(pane.shrink(5.0))
         .default_width(width)
         .show(ui.ctx(), |ui| {
@@ -1128,13 +1313,18 @@ fn draw_note_editor(
                         let save = ui.button("Guardar").on_hover_text("Ctrl+Enter").clicked();
                         let cancel = ui.button("Cancelar").clicked();
                         (save, cancel)
-                    }).inner
-                }).inner
+                    })
+                    .inner
+                })
+                .inner
         });
-    let outside = !opening && ui.input(|i| {
-        i.pointer.any_pressed()
-            && i.pointer.interact_pos().is_some_and(|pos| !response.response.rect.contains(pos))
-    });
+    let outside = !opening
+        && ui.input(|i| {
+            i.pointer.any_pressed()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|pos| !response.response.rect.contains(pos))
+        });
     let (save, cancel) = response.inner;
     (save || outside, cancel)
 }
@@ -1164,7 +1354,11 @@ mod markup_overlay_tests {
             pan_x: 0.0,
             pan_y: 0.0,
         };
-        (tab, xf, Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0)))
+        (
+            tab,
+            xf,
+            Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0)),
+        )
     }
 
     #[test]
@@ -1191,27 +1385,56 @@ mod markup_overlay_tests {
         };
         let grab = Pos2::new(292.0, 134.0);
         let mut frame = |tab: &mut DocumentTab, events| {
-            let mut output = ctx.run_ui(egui::RawInput { screen_rect: Some(pane), events, ..Default::default() }, |ui| {
-                let response = ui.allocate_rect(pane, Sense::click_and_drag());
-                handle_canvas_input(
-                    ui, pane, &response, false, tab, &mut canvas, &mut tool,
-                    &MarkupStyle::default(), &MeasurementOptions::default(), &settings,
-                    None, None, 0.0, xf, &theme, &mut Vec::new(),
-                );
-            });
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(pane),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let response = ui.allocate_rect(pane, Sense::click_and_drag());
+                    handle_canvas_input(
+                        ui,
+                        pane,
+                        &response,
+                        false,
+                        tab,
+                        &mut canvas,
+                        &mut tool,
+                        &MarkupStyle::default(),
+                        &MeasurementOptions::default(),
+                        &settings,
+                        None,
+                        None,
+                        0.0,
+                        xf,
+                        &theme,
+                        &mut Vec::new(),
+                    );
+                },
+            );
             output.textures_delta.clear();
         };
         frame(&mut tab, vec![egui::Event::PointerMoved(grab)]);
         frame(&mut tab, vec![button(grab, true)]);
         frame(&mut tab, vec![]);
-        assert!(matches!(tab.markups[0].kind, MarkupKind::Callout { box_rect, .. } if box_rect == original));
+        assert!(
+            matches!(tab.markups[0].kind, MarkupKind::Callout { box_rect, .. } if box_rect == original)
+        );
         frame(&mut tab, vec![button(grab, false)]);
         let target = Pos2::new(126.0, 97.0);
-        frame(&mut tab, vec![button(grab, true), egui::Event::PointerMoved(target)]);
+        frame(
+            &mut tab,
+            vec![button(grab, true), egui::Event::PointerMoved(target)],
+        );
         frame(&mut tab, vec![button(target, false)]);
-        assert!(matches!(tab.markups[0].kind, MarkupKind::Callout { arrow_tip, knee: elbow, box_rect, .. }
+        assert!(
+            matches!(tab.markups[0].kind, MarkupKind::Callout { arrow_tip, knee: elbow, box_rect, .. }
             if arrow_tip == tip && elbow == knee && box_rect.min() == original.min()
-                && box_rect.width() == 54.0 && box_rect.max_y >= knee.y), "{:?}", tab.markups[0].kind);
+                && box_rect.width() == 54.0 && box_rect.max_y >= knee.y),
+            "{:?}",
+            tab.markups[0].kind
+        );
 
         let text = "Verificar fijaciones del perfil\nRevisar el encuentro con la cubierta";
         let mut output = ctx.run_ui(Default::default(), |ui| {
@@ -1221,28 +1444,48 @@ mod markup_overlay_tests {
             canvas.commit_inline_edit(&mut tab, ui.ctx());
         });
         output.textures_delta.clear();
-        let MarkupKind::Callout { arrow_tip, knee: elbow, box_rect, text: saved } = &tab.markups[0].kind else {
+        let MarkupKind::Callout {
+            arrow_tip,
+            knee: elbow,
+            box_rect,
+            text: saved,
+        } = &tab.markups[0].kind
+        else {
             panic!("expected a callout");
         };
-        assert_eq!((*arrow_tip, *elbow, box_rect.min()), (tip, knee, original.min()));
-        assert_eq!(callout_landing(*box_rect, *elbow), (knee, Point2::new(original.min_x, knee.y)));
+        assert_eq!(
+            (*arrow_tip, *elbow, box_rect.min()),
+            (tip, knee, original.min())
+        );
+        assert_eq!(
+            callout_landing(*box_rect, *elbow),
+            (knee, Point2::new(original.min_x, knee.y))
+        );
         assert!(box_rect.height() > original.height());
         assert_eq!(saved, text);
-        tab.raw_pdf_bytes = crate::pdf::demo_blueprint::create_blank_pdf_bytes(600.0, 400.0, 1).into();
+        tab.raw_pdf_bytes =
+            crate::pdf::demo_blueprint::create_blank_pdf_bytes(600.0, 400.0, 1).into();
         let bytes = crate::pdf::io::save_pdf_to_bytes(&tab).unwrap();
         let reopened = crate::pdf::io::open_pdf_from_bytes("detalle.pdf", None, bytes).unwrap();
-        assert!(matches!(&reopened.markups[0].kind, MarkupKind::Callout { knee: restored_knee, box_rect: restored, text: restored_text, .. }
-            if *restored_knee == knee && restored == box_rect && restored_text == text));
+        assert!(
+            matches!(&reopened.markups[0].kind, MarkupKind::Callout { knee: restored_knee, box_rect: restored, text: restored_text, .. }
+            if *restored_knee == knee && restored == box_rect && restored_text == text)
+        );
     }
 
     #[test]
     fn note_preview_shows_only_over_the_visible_pin() {
-        let (mut tab, xf, pane) = fixture(MarkupKind::Note { pos: Point2::new(100.0, 100.0) });
+        let (mut tab, xf, pane) = fixture(MarkupKind::Note {
+            pos: Point2::new(100.0, 100.0),
+        });
         tab.markups[0].comment = "Revisar fijaciones".into();
         let ctx = egui::Context::default();
         let preview_is_visible = |pointer, tab: &DocumentTab| {
             let mut output = ctx.run_ui(
-                egui::RawInput { screen_rect: Some(pane), ..Default::default() },
+                egui::RawInput {
+                    screen_rect: Some(pane),
+                    ..Default::default()
+                },
                 |ui| {
                     let response = ui.allocate_rect(pane, Sense::click_and_drag());
                     draw_note_preview(&response, tab, xf, 0, pointer);
@@ -1261,8 +1504,11 @@ mod markup_overlay_tests {
 
     #[test]
     fn note_editor_shows_a_prompt_and_saves_typed_text() {
-        let (mut tab, xf, pane) = fixture(MarkupKind::Note { pos: Point2::new(480.0, 360.0) });
-        tab.raw_pdf_bytes = crate::pdf::demo_blueprint::create_blank_pdf_bytes(600.0, 400.0, 1).into();
+        let (mut tab, xf, pane) = fixture(MarkupKind::Note {
+            pos: Point2::new(480.0, 360.0),
+        });
+        tab.raw_pdf_bytes =
+            crate::pdf::demo_blueprint::create_blank_pdf_bytes(600.0, 400.0, 1).into();
         let mut canvas = CanvasState {
             inline_edit: Some(InlineTextEdit::new(tab.markups[0].id, String::new())),
             ..Default::default()
@@ -1271,7 +1517,11 @@ mod markup_overlay_tests {
         let ctx = egui::Context::default();
         let mut frame = |events| {
             let mut output = ctx.run_ui(
-                egui::RawInput { screen_rect: Some(pane), events, ..Default::default() },
+                egui::RawInput {
+                    screen_rect: Some(pane),
+                    events,
+                    ..Default::default()
+                },
                 |ui| draw_inline_text_editor(ui, pane, xf, 0, &mut tab, &mut canvas, &theme),
             );
             output.textures_delta.clear();
@@ -1280,7 +1530,9 @@ mod markup_overlay_tests {
         let pin = egui::pos2(480.0, 360.0);
         for pressed in [true, false] {
             frame(vec![egui::Event::PointerButton {
-                pos: pin, button: egui::PointerButton::Primary, pressed,
+                pos: pin,
+                button: egui::PointerButton::Primary,
+                pressed,
                 modifiers: egui::Modifiers::NONE,
             }]);
         }
@@ -1288,16 +1540,21 @@ mod markup_overlay_tests {
         assert!(shapes.iter().any(|entry| matches!(&entry.shape, egui::Shape::Text(text) if text.galley.text() == "Escribe una nota…")));
         frame(vec![egui::Event::Text("Revisar fijaciones".into())]);
         let shapes = frame(vec![]);
-        let save_pos = shapes.iter().find_map(|entry| match &entry.shape {
-            egui::Shape::Text(text) if text.galley.text() == "Guardar" => {
-                Some(text.pos + text.galley.size() * 0.5)
-            }
-            _ => None,
-        }).unwrap();
+        let save_pos = shapes
+            .iter()
+            .find_map(|entry| match &entry.shape {
+                egui::Shape::Text(text) if text.galley.text() == "Guardar" => {
+                    Some(text.pos + text.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap();
         let mut click = vec![egui::Event::PointerMoved(save_pos)];
         for pressed in [true, false] {
             click.push(egui::Event::PointerButton {
-                pos: save_pos, button: egui::PointerButton::Primary, pressed,
+                pos: save_pos,
+                button: egui::PointerButton::Primary,
+                pressed,
                 modifiers: egui::Modifiers::NONE,
             });
         }
@@ -1322,10 +1579,12 @@ mod markup_overlay_tests {
         let id = egui::Id::unique(("selected_arrow_style", tab.id, tab.markups[0].id));
         let mut frame = |events| {
             let mut output = ctx.run_ui(
-                egui::RawInput { screen_rect: Some(pane), events, ..Default::default() },
-                |_| draw_selected_arrow_style(
-                    &ctx, pane, xf, 0, &mut tab, &theme, &mut Vec::new(),
-                ),
+                egui::RawInput {
+                    screen_rect: Some(pane),
+                    events,
+                    ..Default::default()
+                },
+                |_| draw_selected_arrow_style(&ctx, pane, xf, 0, &mut tab, &theme, &mut Vec::new()),
             );
             output.textures_delta.clear();
             output.shapes
@@ -1335,17 +1594,24 @@ mod markup_overlay_tests {
         let bar = ctx.memory(|mem| mem.area_rect(id)).unwrap();
         assert!(bar.width() <= 165.0 && bar.height() <= 40.0);
         assert!(pane.contains_rect(bar) && bar.bottom() < 204.0);
-        let swatch = shapes.iter().find_map(|entry| match &entry.shape {
-            egui::Shape::Rect(shape) if shape.fill == color && bar.contains_rect(shape.rect) => {
-                Some(shape.rect.center())
-            }
-            _ => None,
-        }).unwrap();
+        let swatch = shapes
+            .iter()
+            .find_map(|entry| match &entry.shape {
+                egui::Shape::Rect(shape)
+                    if shape.fill == color && bar.contains_rect(shape.rect) =>
+                {
+                    Some(shape.rect.center())
+                }
+                _ => None,
+            })
+            .unwrap();
         assert!(pane.contains(swatch) && swatch.y < 204.0);
         frame(vec![egui::Event::PointerMoved(swatch)]);
         for pressed in [true, false] {
             frame(vec![egui::Event::PointerButton {
-                pos: swatch, button: egui::PointerButton::Primary, pressed,
+                pos: swatch,
+                button: egui::PointerButton::Primary,
+                pressed,
                 modifiers: egui::Modifiers::NONE,
             }]);
         }
@@ -1467,6 +1733,51 @@ fn hyperlink_badge(m: &Markup, xf: PageTransform) -> Option<(Rect, String)> {
     Some((Rect::from_min_size(pos, Vec2::new(width, 17.0)), text))
 }
 
+fn handle_pan_input(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    canvas: &mut CanvasState,
+    camera: &mut CameraState,
+    pan_tool: bool,
+) -> bool {
+    let (primary_down, middle_down, space_down, position) = ui.input(|input| {
+        (
+            input.pointer.primary_down(),
+            input.pointer.middle_down(),
+            input.key_down(egui::Key::Space),
+            input.pointer.hover_pos(),
+        )
+    });
+    if (middle_down || (space_down || pan_tool) && primary_down)
+        && let Some(position) = position
+    {
+        match &mut canvas.drag {
+            Some(DragMode::Pan { last_screen }) => {
+                let delta = position - *last_screen;
+                *last_screen = position;
+                camera.pan.x -= f64::from(delta.x) / camera.zoom;
+                camera.pan.y -= f64::from(delta.y) / camera.zoom;
+                camera.fit_page = false;
+                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                return true;
+            }
+            None if response.hovered() || response.dragged() => {
+                canvas.smooth_zoom = None;
+                canvas.drag = Some(DragMode::Pan {
+                    last_screen: position,
+                });
+                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                return true;
+            }
+            _ => {}
+        }
+    }
+    if !primary_down && !middle_down && matches!(canvas.drag, Some(DragMode::Pan { .. })) {
+        canvas.drag = None;
+    }
+    false
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_canvas_input(
     ui: &mut egui::Ui,
@@ -1501,7 +1812,6 @@ fn handle_canvas_input(
     let shift_down = ui.input(|i| i.modifiers.shift);
     let ctrl_down = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
     let alt_down = ui.input(|i| i.modifiers.alt);
-    let middle_down = ui.input(|i| i.pointer.middle_down());
     let pointer_pos = ui.input(|i| i.pointer.hover_pos());
     let primary_down = ui.input(|i| i.pointer.primary_down());
     let primary_pressed = resp.hovered() && ui.input(|i| i.pointer.primary_pressed());
@@ -1509,12 +1819,8 @@ fn handle_canvas_input(
     let double_clicked = resp.double_clicked();
     let secondary_clicked = resp.secondary_clicked();
 
-    let panning = matches!(canvas.drag, Some(DragMode::Pan { .. }))
-        && (primary_down || middle_down);
-    if resp.hovered() || resp.dragged() || panning {
-        let cursor = if panning || middle_down {
-            CursorIcon::Grabbing
-        } else if space_down || *active_tool == ActiveTool::Pan {
+    if resp.hovered() || resp.dragged() {
+        let cursor = if space_down || *active_tool == ActiveTool::Pan {
             CursorIcon::Grab
         } else {
             match *active_tool {
@@ -1530,45 +1836,21 @@ fn handle_canvas_input(
         ui.ctx().set_cursor_icon(cursor);
     }
 
-    // Pan with Middle mouse, Space+drag, or Pan tool
-    if (middle_down || (space_down && primary_down) || (*active_tool == ActiveTool::Pan && primary_down))
-        && let Some(pos) = pointer_pos
-    {
-        match &mut canvas.drag {
-            Some(DragMode::Pan { last_screen }) => {
-                let delta = pos - *last_screen;
-                *last_screen = pos;
-                let cam = if is_secondary {
-                    &mut tab.secondary_camera
-                } else {
-                    &mut tab.camera
-                };
-                cam.pan.x -= delta.x as f64 / cam.zoom;
-                cam.pan.y -= delta.y as f64 / cam.zoom;
-                cam.fit_page = false;
-                return;
-            }
-            None if resp.hovered() || resp.dragged() => {
-                canvas.smooth_zoom = None;
-                canvas.drag = Some(DragMode::Pan { last_screen: pos });
-                return;
-            }
-            _ => {}
-        }
-    }
-    if matches!(canvas.drag, Some(DragMode::Pan { .. })) && !primary_down && !middle_down {
-        canvas.drag = None;
-    }
-
     // Clear active pointer drags cleanly if mouse button was released outside the window
     if !primary_down
         && matches!(
             canvas.drag,
             Some(DragMode::MoveHandle { .. } | DragMode::MoveSelected { .. })
         )
-        && !(primary_released && matches!(canvas.drag, Some(DragMode::MoveHandle {
-            callout_grab_offset: Some(_), pushed_undo: true, ..
-        })))
+        && !(primary_released
+            && matches!(
+                canvas.drag,
+                Some(DragMode::MoveHandle {
+                    callout_grab_offset: Some(_),
+                    pushed_undo: true,
+                    ..
+                })
+            ))
     {
         canvas.drag = None;
     }
@@ -1588,11 +1870,17 @@ fn handle_canvas_input(
 
     let dragging_point_handle = match &canvas.drag {
         Some(DragMode::MoveHandle {
-            markup_id, handle, callout_grab_offset, pushed_undo,
+            markup_id,
+            handle,
+            callout_grab_offset,
+            pushed_undo,
         }) if *handle != HandleKind::MeasureOffset
             && !alt_down
             && (callout_grab_offset.is_none()
-                || (*handle == HandleKind::CalloutTip && (*pushed_undo || resp.dragged()))) => Some(*markup_id),
+                || (*handle == HandleKind::CalloutTip && (*pushed_undo || resp.dragged()))) =>
+        {
+            Some(*markup_id)
+        }
         _ => None,
     };
 
@@ -1707,7 +1995,10 @@ fn handle_canvas_input(
         ActiveTool::Note => primary_pressed,
         _ => false,
     };
-    if open_note && in_pane && !ctrl_down && !shift_down
+    if open_note
+        && in_pane
+        && !ctrl_down
+        && !shift_down
         && let Some(note) = tab.markups.iter().rev().find(|m| {
             m.page_index == cam_page_idx
                 && tab.is_layer_visible(&m.layer)
@@ -1750,14 +2041,12 @@ fn handle_canvas_input(
                     } else {
                         let icon = match h {
                             HandleKind::CloudCorner(_) if alt_down => CursorIcon::Move,
-                            HandleKind::RectCorner(0 | 2) | HandleKind::CalloutBoxCorner(0 | 2)
-                            | HandleKind::CloudCorner(0 | 2) => {
-                                CursorIcon::ResizeNwSe
-                            }
-                            HandleKind::RectCorner(_) | HandleKind::CalloutBoxCorner(_)
-                            | HandleKind::CloudCorner(_) => {
-                                CursorIcon::ResizeNeSw
-                            }
+                            HandleKind::RectCorner(0 | 2)
+                            | HandleKind::CalloutBoxCorner(0 | 2)
+                            | HandleKind::CloudCorner(0 | 2) => CursorIcon::ResizeNwSe,
+                            HandleKind::RectCorner(_)
+                            | HandleKind::CalloutBoxCorner(_)
+                            | HandleKind::CloudCorner(_) => CursorIcon::ResizeNeSw,
                             _ => CursorIcon::Move,
                         };
                         ui.ctx().set_cursor_icon(icon);
@@ -1793,17 +2082,21 @@ fn handle_canvas_input(
                     && tab.is_layer_visible(&m.layer)
                     && (hit_test_markup(m, raw_pt, tol_pt)
                         || matches!(m.kind, MarkupKind::Hyperlink { .. })
-                            && hyperlink_badge(m, xf).is_some_and(|(r, _)| pointer_pos.is_some_and(|pos| r.contains(pos))))
+                            && hyperlink_badge(m, xf).is_some_and(|(r, _)| {
+                                pointer_pos.is_some_and(|pos| r.contains(pos))
+                            }))
             })
         {
             if let MarkupKind::Hyperlink { target, .. } = &m.kind
-                && !hyperlink_badge(m, xf).is_some_and(|(r, _)| pointer_pos.is_some_and(|pos| r.contains(pos)))
+                && !hyperlink_badge(m, xf)
+                    .is_some_and(|(r, _)| pointer_pos.is_some_and(|pos| r.contains(pos)))
             {
                 actions.push(UiAction::FollowHyperlink(target.clone()));
                 return;
             }
             if !tab.is_markup_locked(m) {
-                let mut edit = InlineTextEdit::new(m.id, m.text_content().unwrap_or(&m.comment).to_owned());
+                let mut edit =
+                    InlineTextEdit::new(m.id, m.text_content().unwrap_or(&m.comment).to_owned());
                 if let MarkupKind::Stamp { rect, subtitle, .. } = &m.kind
                     && raw_pt.y > rect.min_y + rect.height() * 0.55
                 {
@@ -1818,12 +2111,19 @@ fn handle_canvas_input(
 
         let select_press = ui.input(|i| {
             i.events.iter().find_map(|event| match event {
-                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, .. }
-                    if pane_rect.contains(*pos) => Some(xf.screen_to_page(pos.x as f64, pos.y as f64)),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    ..
+                } if pane_rect.contains(*pos) => {
+                    Some(xf.screen_to_page(pos.x as f64, pos.y as f64))
+                }
                 _ => None,
             })
         });
-        let callout_moved = ui.input(|i| i.pointer.press_origin())
+        let callout_moved = ui
+            .input(|i| i.pointer.press_origin())
             .map(|pos| xf.screen_to_page(pos.x as f64, pos.y as f64))
             .or(select_press)
             .is_some_and(|origin| raw_pt.dist(origin) >= 3.0 / xf.scale.max(0.05));
@@ -1856,9 +2156,9 @@ fn handle_canvas_input(
             });
             if let Some((m, handle)) = selected_handle {
                 let callout_grab_offset = if matches!(m.kind, MarkupKind::Callout { .. }) {
-                    list_handles(m).into_iter().find_map(|(kind, pos)| {
-                        (kind == handle).then_some(pos - press_pt)
-                    })
+                    list_handles(m)
+                        .into_iter()
+                        .find_map(|(kind, pos)| (kind == handle).then_some(pos - press_pt))
                 } else {
                     None
                 };
@@ -1871,12 +2171,11 @@ fn handle_canvas_input(
                 if callout_grab_offset.is_none() {
                     return;
                 }
-            } else if let Some(hit_markup) = tab
-                .markups
-                .iter()
-                .rev()
-                .find(|m| m.page_index == cam_page_idx && tab.is_layer_visible(&m.layer) && hit_test_markup(m, press_pt, tol_pt))
-            {
+            } else if let Some(hit_markup) = tab.markups.iter().rev().find(|m| {
+                m.page_index == cam_page_idx
+                    && tab.is_layer_visible(&m.layer)
+                    && hit_test_markup(m, press_pt, tol_pt)
+            }) {
                 let hit_id = hit_markup.id;
                 let hit_locked = tab.is_markup_locked(hit_markup);
                 let drag_measure_offset = !alt_down
@@ -1923,7 +2222,8 @@ fn handle_canvas_input(
                 pushed_undo,
             }) => {
                 let finishing_callout = callout_grab_offset.is_some()
-                    && primary_released && (*pushed_undo || callout_moved);
+                    && primary_released
+                    && (*pushed_undo || callout_moved);
                 if primary_down || finishing_callout {
                     if !*pushed_undo
                         && ((callout_grab_offset.is_some() && !callout_moved)
@@ -1936,6 +2236,8 @@ fn handle_canvas_input(
                     if !*pushed_undo {
                         tab.push_undo();
                         *pushed_undo = true;
+                    } else {
+                        tab.mark_edited();
                     }
                     if let Some(m) = tab.markups.iter_mut().find(|x| x.id == mid) {
                         if h == HandleKind::MeasureOffset {
@@ -1966,17 +2268,23 @@ fn handle_canvas_input(
                             };
                             let target_pt = if callout_grab_offset.is_some() {
                                 match (&m.kind, h) {
-                                    (MarkupKind::Callout { knee, box_rect, .. }, HandleKind::CalloutKnee)
-                                        if shift_down && !alt_down =>
-                                            Point2::new(free_pt.x, callout_landing(*box_rect, *knee).0.y),
+                                    (
+                                        MarkupKind::Callout { knee, box_rect, .. },
+                                        HandleKind::CalloutKnee,
+                                    ) if shift_down && !alt_down => Point2::new(
+                                        free_pt.x,
+                                        callout_landing(*box_rect, *knee).0.y,
+                                    ),
                                     (_, HandleKind::CalloutTip) if snap_res.is_some() => pt,
-                                    (MarkupKind::Callout { knee, box_rect, .. }, HandleKind::CalloutTip)
-                                        if !alt_down && (shift_down || settings.snap.ortho_45) => {
-                                            let (knee, _) = callout_landing(*box_rect, *knee);
-                                            let target = apply_ortho_constraint(knee, free_pt, true);
-                                            hv_guide = Some((knee, target));
-                                            target
-                                        }
+                                    (
+                                        MarkupKind::Callout { knee, box_rect, .. },
+                                        HandleKind::CalloutTip,
+                                    ) if !alt_down && (shift_down || settings.snap.ortho_45) => {
+                                        let (knee, _) = callout_landing(*box_rect, *knee);
+                                        let target = apply_ortho_constraint(knee, free_pt, true);
+                                        hv_guide = Some((knee, target));
+                                        target
+                                    }
                                     _ => free_pt,
                                 }
                             } else if let Some(box_rect) = callout_box {
@@ -1985,7 +2293,8 @@ fn handle_canvas_input(
                                 } else {
                                     let candidate = if shift_down { raw_pt } else { pt };
                                     let anchor = box_rect_anchor(box_rect, candidate);
-                                    let target = snap_callout_landing(anchor, candidate, shift_down);
+                                    let target =
+                                        snap_callout_landing(anchor, candidate, shift_down);
                                     if target.y == anchor.y {
                                         hv_guide = Some((anchor, target));
                                     }
@@ -2028,7 +2337,12 @@ fn handle_canvas_input(
                                 pt
                             };
                             let free_corner = alt_down && matches!(h, HandleKind::CloudCorner(_));
-                            apply_handle_drag(m, h, if free_corner { raw_pt } else { target_pt }, free_corner);
+                            apply_handle_drag(
+                                m,
+                                h,
+                                if free_corner { raw_pt } else { target_pt },
+                                free_corner,
+                            );
                             if let HandleKind::CalloutBoxCorner(corner) = h {
                                 fit_callout_text(ui.ctx(), m, corner < 2);
                             }
@@ -2060,66 +2374,47 @@ fn handle_canvas_input(
                     let raw_delta = raw_pt - *last_pt;
                     let fine_scale = if alt_down { 0.2 } else { 1.0 };
                     let delta = Point2::new(raw_delta.x * fine_scale, raw_delta.y * fine_scale);
-                    if delta.len() > 0.02 {
-                        let sel = tab.selected_ids.clone();
-                        let locked_layers: std::collections::HashSet<String> = tab
-                            .layers
-                            .iter()
-                            .filter(|l| l.locked)
-                            .map(|l| l.name.clone())
-                            .collect();
-                        let any_unlocked = tab.markups.iter().any(|m| {
-                            sel.contains(&m.id) && !m.locked && !locked_layers.contains(&m.layer)
-                        });
-                        if any_unlocked {
-                            if !*pushed_undo {
-                                tab.push_undo();
-                                *pushed_undo = true;
-                            }
-                            *last_pt = raw_pt;
-                            for m in &mut tab.markups {
-                                if sel.contains(&m.id)
-                                    && !m.locked
-                                    && !locked_layers.contains(&m.layer)
-                                {
-                                    translate_markup(m, delta);
-                                }
-                            }
-                            // Magnetic endpoint snap when dragging a single unlocked line/cota (without Alt)
-                            if !alt_down
-                                && sel.len() == 1
-                                && settings.snap.snap_to_content
-                                && let Some(idx) = snap_index
-                                && let Some(m) = tab.markups.iter_mut().find(|m| {
-                                    m.id == sel[0]
-                                        && !m.locked
-                                        && !locked_layers.contains(&m.layer)
-                                })
-                            {
-                                let snap_rad = tol_pt * 0.75;
-                                let anchor_snap = match &m.kind {
-                                    MarkupKind::MeasureLength { start, end, .. }
-                                    | MarkupKind::Line { start, end }
-                                    | MarkupKind::Arrow { start, end } => {
-                                        let s_hit = idx.query_nearest_corner(*start, snap_rad).map(|h| h.point - *start);
-                                        let e_hit = idx.query_nearest_corner(*end, snap_rad).map(|h| h.point - *end);
-                                        match (s_hit, e_hit) {
-                                            (Some(ds), Some(de)) => {
-                                                if ds.len() <= de.len() { Some(ds) } else { Some(de) }
+                    if delta.len() > 0.02 && tab.translate_selection(delta, !*pushed_undo) {
+                        *pushed_undo = true;
+                        *last_pt = raw_pt;
+                        // A single selected mark was translated only if it was editable.
+                        if !alt_down
+                            && let [id] = tab.selected_ids.as_slice()
+                            && settings.snap.snap_to_content
+                            && let Some(idx) = snap_index
+                            && let Some(m) = tab.markups.iter_mut().find(|m| m.id == *id)
+                        {
+                            let snap_rad = tol_pt * 0.75;
+                            let anchor_snap = match &m.kind {
+                                MarkupKind::MeasureLength { start, end, .. }
+                                | MarkupKind::Line { start, end }
+                                | MarkupKind::Arrow { start, end } => {
+                                    let s_hit = idx
+                                        .query_nearest_corner(*start, snap_rad)
+                                        .map(|h| h.point - *start);
+                                    let e_hit = idx
+                                        .query_nearest_corner(*end, snap_rad)
+                                        .map(|h| h.point - *end);
+                                    match (s_hit, e_hit) {
+                                        (Some(ds), Some(de)) => {
+                                            if ds.len() <= de.len() {
+                                                Some(ds)
+                                            } else {
+                                                Some(de)
                                             }
-                                            (Some(ds), None) => Some(ds),
-                                            (None, Some(de)) => Some(de),
-                                            (None, None) => None,
                                         }
+                                        (Some(ds), None) => Some(ds),
+                                        (None, Some(de)) => Some(de),
+                                        (None, None) => None,
                                     }
-                                    _ => None,
-                                };
-                                if let Some(adj) = anchor_snap
-                                    && adj.len() > 1e-4
-                                {
-                                    translate_markup(m, adj);
-                                    *last_pt = *last_pt + adj;
                                 }
+                                _ => None,
+                            };
+                            if let Some(adj) = anchor_snap
+                                && adj.len() > 1e-4
+                            {
+                                translate_markup(m, adj);
+                                *last_pt = *last_pt + adj;
                             }
                         }
                     }
@@ -2138,8 +2433,17 @@ fn handle_canvas_input(
                     let (sx1, sy1) = xf.page_to_screen(r.max());
                     let sr = Rect::from_min_max(Pos2::new(sx0, sy0), Pos2::new(sx1, sy1));
                     let p = ui.painter_at(pane_rect);
-                    p.rect_filled(sr, CornerRadius::ZERO, theme.accent_red.gamma_multiply(0.18));
-                    p.rect_stroke(sr, CornerRadius::ZERO, Stroke::new(1.0, theme.accent_red), egui::StrokeKind::Inside);
+                    p.rect_filled(
+                        sr,
+                        CornerRadius::ZERO,
+                        theme.accent_red.gamma_multiply(0.18),
+                    );
+                    p.rect_stroke(
+                        sr,
+                        CornerRadius::ZERO,
+                        Stroke::new(1.0, theme.accent_red),
+                        egui::StrokeKind::Inside,
+                    );
                 } else {
                     let r = Rect2::from_min_max(*start_pt, *current_pt);
                     if r.width() > 3.0 && r.height() > 3.0 {
@@ -2217,28 +2521,7 @@ fn handle_canvas_input(
                 }
                 (x, y)
             });
-            if dx != 0.0 || dy != 0.0 {
-                let sel = tab.selected_ids.clone();
-                let locked_layers: std::collections::HashSet<String> = tab
-                    .layers
-                    .iter()
-                    .filter(|l| l.locked)
-                    .map(|l| l.name.clone())
-                    .collect();
-                if tab
-                    .markups
-                    .iter()
-                    .any(|m| sel.contains(&m.id) && !m.locked && !locked_layers.contains(&m.layer))
-                {
-                    tab.push_undo();
-                    let delta = Point2::new(dx, dy);
-                    for m in &mut tab.markups {
-                        if sel.contains(&m.id) && !m.locked && !locked_layers.contains(&m.layer) {
-                            translate_markup(m, delta);
-                        }
-                    }
-                }
-            }
+            tab.move_selection(Point2::new(dx, dy));
         }
 
         // Right-click context menu
@@ -2248,7 +2531,11 @@ fn handle_canvas_input(
                 .markups
                 .iter()
                 .rev()
-                .find(|m| m.page_index == cam_page_idx && tab.is_layer_visible(&m.layer) && hit_test_markup(m, raw_pt, tol_pt))
+                .find(|m| {
+                    m.page_index == cam_page_idx
+                        && tab.is_layer_visible(&m.layer)
+                        && hit_test_markup(m, raw_pt, tol_pt)
+                })
                 .map(|m| m.id)
             && !tab.selected_ids.contains(&hit_id)
         {
@@ -2260,7 +2547,12 @@ fn handle_canvas_input(
                 .markups
                 .iter()
                 .find(|m| m.id == sel_snapshot[0])
-                .is_some_and(|m| matches!(m.kind, MarkupKind::MeasureArea { .. } | MarkupKind::MeasureVolume { .. }));
+                .is_some_and(|m| {
+                    matches!(
+                        m.kind,
+                        MarkupKind::MeasureArea { .. } | MarkupKind::MeasureVolume { .. }
+                    )
+                });
         let selected_hyperlink = if sel_snapshot.len() == 1 {
             tab.markups.iter().find_map(|m| {
                 if m.id == sel_snapshot[0]
@@ -2290,10 +2582,7 @@ fn handle_canvas_input(
                     actions.push(UiAction::CreateCutoutForMarkup(sel_snapshot[0]));
                     ui.close();
                 }
-                if ui
-                    .button("Ajustar puntos a esquinas (Auto-Snap)")
-                    .clicked()
-                {
+                if ui.button("Ajustar puntos a esquinas (Auto-Snap)").clicked() {
                     actions.push(UiAction::SnapSelectedToContent);
                     ui.close();
                 }
@@ -2385,7 +2674,10 @@ fn handle_canvas_input(
 
     // Apply orthogonal constraint when Shift or Ortho setting is active relative to last anchor,
     // or soft magnetic horizontal/vertical alignment for cotas/lines when not holding Alt.
-    if let Some(CreationState::Callout { knee: Some(knee), .. }) = &canvas.creation {
+    if let Some(CreationState::Callout {
+        knee: Some(knee), ..
+    }) = &canvas.creation
+    {
         pt = Point2::new(raw_pt.x, knee.y);
     } else if let Some(origin) = creation_anchor(&canvas.creation)
         && snap_res.is_none()
@@ -2420,9 +2712,8 @@ fn handle_canvas_input(
         }
     }
 
-    let finish_requested = double_clicked
-        || secondary_clicked
-        || ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let finish_requested =
+        double_clicked || secondary_clicked || ui.input(|i| i.key_pressed(egui::Key::Enter));
 
     if primary_pressed && in_pane {
         if canvas.creation.is_none() {
@@ -2540,43 +2831,12 @@ fn handle_canvas_input(
                         .add_filter("Imágenes", &["png", "jpg", "jpeg"])
                         .pick_file()
                     {
-                        match std::fs::read(&img_path) {
-                            Ok(bytes) => {
-                                let (w, h) = image::load_from_memory(&bytes)
-                                    .map(|im| {
-                                        let iw = im.width().max(1) as f64;
-                                        let ih = im.height().max(1) as f64;
-                                        let max_w = 220.0;
-                                        (max_w, (max_w * ih / iw).clamp(32.0, 360.0))
-                                    })
-                                    .unwrap_or((180.0, 120.0));
-                                tab.push_undo();
-                                let b64 = crate::pdf::base64_encode(&bytes);
-                                let m = Markup::new(
-                                    cam_page_idx,
-                                    "Imagen",
-                                    &settings.author_name,
-                                    default_style.clone(),
-                                    MarkupKind::Image {
-                                        rect: Rect2::from_xywh(pt.x, pt.y, w, h),
-                                        png_b64: b64.into(),
-                                        caption: img_path
-                                            .file_name()
-                                            .and_then(|s| s.to_str())
-                                            .unwrap_or("Imagen")
-                                            .to_string(),
-                                    },
-                                );
-                                let id = m.id;
-                                tab.markups.push(m);
-                                tab.select_only(id);
-                            }
-                            Err(e) => {
-                                actions.push(UiAction::ShowToast(format!(
-                                    "No se pudo leer la imagen: {e}"
-                                )));
-                            }
-                        }
+                        actions.push(UiAction::InsertImage {
+                            doc_id: tab.id,
+                            page: cam_page_idx,
+                            point: pt,
+                            path: img_path,
+                        });
                     }
                     if !settings.reuse_tool {
                         *active_tool = ActiveTool::Select;
@@ -2766,7 +3026,8 @@ fn handle_canvas_input(
                                 markup_id: id,
                             });
                         } else {
-                            canvas.inline_edit = Some(InlineTextEdit::new(id, "Revisar detalle".to_string()));
+                            canvas.inline_edit =
+                                Some(InlineTextEdit::new(id, "Revisar detalle".to_string()));
                         }
                         if !settings.reuse_tool {
                             *active_tool = ActiveTool::Select;
@@ -2802,7 +3063,8 @@ fn handle_canvas_input(
                     let id = m.id;
                     tab.markups.push(m);
                     tab.select_only(id);
-                    canvas.inline_edit = Some(InlineTextEdit::new(id, "Modificar según plano".to_string()));
+                    canvas.inline_edit =
+                        Some(InlineTextEdit::new(id, "Modificar según plano".to_string()));
                     if !settings.reuse_tool {
                         *active_tool = ActiveTool::Select;
                     }
@@ -2815,9 +3077,7 @@ fn handle_canvas_input(
                 }
                 Some(CreationState::Count { markup_id }) => {
                     let mid = *markup_id;
-                    if !finish_requested
-                        && tab.markups.iter().any(|x| x.id == mid)
-                    {
+                    if !finish_requested && tab.markups.iter().any(|x| x.id == mid) {
                         tab.push_undo();
                         if let Some(m) = tab.markups.iter_mut().find(|x| x.id == mid)
                             && let MarkupKind::MeasureCount { points, .. } = &mut m.kind
@@ -2894,7 +3154,9 @@ fn handle_canvas_input(
                     return;
                 }
             }
-            CreationState::ThreePoint { points, current, .. } => {
+            CreationState::ThreePoint {
+                points, current, ..
+            } => {
                 *current = pt;
                 if points.len() == 2 {
                     let deg = angle_three_points_deg(points[0], points[1], pt);
@@ -2924,7 +3186,10 @@ fn handle_canvas_input(
             }
             CreationState::Freehand { tool, points } => {
                 if primary_down {
-                    if points.last().is_none_or(|p| p.dist(pt) > 2.0 / xf.scale.max(0.2)) {
+                    if points
+                        .last()
+                        .is_none_or(|p| p.dist(pt) > 2.0 / xf.scale.max(0.2))
+                    {
                         points.push(pt);
                     }
                 } else {
@@ -2963,7 +3228,8 @@ fn handle_canvas_input(
                 }
             }
             CreationState::Count { .. } => {
-                active_hud_text = Some("Clic para agregar punto · Esc / Clic der. para terminar".to_string());
+                active_hud_text =
+                    Some("Clic para agregar punto · Esc / Clic der. para terminar".to_string());
             }
         }
     }
@@ -3006,8 +3272,17 @@ fn handle_canvas_input(
         if let Some(hud) = active_hud_text {
             let hud_pos = screen_pos + Vec2::new(16.0, 18.0);
             let bg_rect = Rect::from_min_size(hud_pos, Vec2::new(165.0, 22.0));
-            p.rect_filled(bg_rect, CornerRadius::same(4), Color32::from_rgba_unmultiplied(15, 23, 42, 225));
-            p.rect_stroke(bg_rect, CornerRadius::same(4), Stroke::new(1.0, theme.accent_cyan), egui::StrokeKind::Inside);
+            p.rect_filled(
+                bg_rect,
+                CornerRadius::same(4),
+                Color32::from_rgba_unmultiplied(15, 23, 42, 225),
+            );
+            p.rect_stroke(
+                bg_rect,
+                CornerRadius::same(4),
+                Stroke::new(1.0, theme.accent_cyan),
+                egui::StrokeKind::Inside,
+            );
             p.text(
                 hud_pos + Vec2::new(6.0, 11.0),
                 egui::Align2::LEFT_CENTER,
@@ -3379,13 +3654,7 @@ fn finalize_two_point(
         .unwrap_or_else(|| tool.default_subject().to_string());
 
     tab.push_undo();
-    let mut m = Markup::new(
-        page_idx,
-        subject,
-        &settings.author_name,
-        style,
-        kind,
-    );
+    let mut m = Markup::new(page_idx, subject, &settings.author_name, style, kind);
     if let Some(t) = tpl {
         if let Some(ref layer) = t.layer {
             tab.ensure_layer(layer);
@@ -3616,7 +3885,13 @@ fn draw_markup_on_canvas(
         MarkupKind::Note { pos } => {
             let r = note_pin_rect(xf, *pos);
             let bg = fill_col.unwrap_or(Color32::from_rgb(254, 240, 138));
-            painter.rect(r, CornerRadius::same(4), bg, Stroke::new(1.5, stroke_col), egui::StrokeKind::Inside);
+            painter.rect(
+                r,
+                CornerRadius::same(4),
+                bg,
+                Stroke::new(1.5, stroke_col),
+                egui::StrokeKind::Inside,
+            );
             let glyph = match m.style.note_icon {
                 NoteIcon::Checkmark => "OK",
                 NoteIcon::Cross => "X",
@@ -3624,7 +3899,13 @@ fn draw_markup_on_canvas(
                 NoteIcon::Star => "*",
                 _ => "N",
             };
-            painter.text(r.center(), egui::Align2::CENTER_CENTER, glyph, FontId::proportional(11.5), Color32::from_rgb(30, 30, 35));
+            painter.text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                glyph,
+                FontId::proportional(11.5),
+                Color32::from_rgb(30, 30, 35),
+            );
         }
         MarkupKind::TextBox { rect, text } => {
             draw_box_shape(painter, xf, *rect, m.style.box_shape, fill_col, stroke);
@@ -3651,7 +3932,14 @@ fn draw_markup_on_canvas(
             let (knee, anchor) = callout_landing(*box_rect, *knee);
             painter.line_segment([to_pos(*arrow_tip), to_pos(knee)], stroke);
             painter.line_segment([to_pos(knee), to_pos(anchor)], stroke);
-            draw_line_end(painter, to_pos(knee), to_pos(*arrow_tip), m.style.end_end, stroke, stroke_col);
+            draw_line_end(
+                painter,
+                to_pos(knee),
+                to_pos(*arrow_tip),
+                m.style.end_end,
+                stroke,
+                stroke_col,
+            );
             draw_box_shape(painter, xf, *box_rect, m.style.box_shape, fill_col, stroke);
             if show_text {
                 let rect = screen_rect(xf, *box_rect);
@@ -3663,7 +3951,9 @@ fn draw_markup_on_canvas(
                     inner.width().max(1.0),
                 );
                 if galley.size().y <= inner.height() + xf.scale as f32 {
-                    painter.with_clip_rect(inner).galley(inner.left_top(), galley, text_col);
+                    painter
+                        .with_clip_rect(inner)
+                        .galley(inner.left_top(), galley, text_col);
                 } else {
                     draw_wrapped_box_text(painter, rect, text, font_px, text_col);
                 }
@@ -3703,25 +3993,72 @@ fn draw_markup_on_canvas(
             }
         }
         MarkupKind::Line { start, end } => {
-            draw_styled_polyline(painter, &[to_pos(*start), to_pos(*end)], false, m.style.line_style, stroke);
-            draw_line_end(painter, to_pos(*end), to_pos(*start), m.style.start_end, stroke, stroke_col);
-            draw_line_end(painter, to_pos(*start), to_pos(*end), m.style.end_end, stroke, stroke_col);
+            draw_styled_polyline(
+                painter,
+                &[to_pos(*start), to_pos(*end)],
+                false,
+                m.style.line_style,
+                stroke,
+            );
+            draw_line_end(
+                painter,
+                to_pos(*end),
+                to_pos(*start),
+                m.style.start_end,
+                stroke,
+                stroke_col,
+            );
+            draw_line_end(
+                painter,
+                to_pos(*start),
+                to_pos(*end),
+                m.style.end_end,
+                stroke,
+                stroke_col,
+            );
         }
         MarkupKind::Arrow { start, end } => {
-            draw_styled_polyline(painter, &[to_pos(*start), to_pos(*end)], false, m.style.line_style, stroke);
+            draw_styled_polyline(
+                painter,
+                &[to_pos(*start), to_pos(*end)],
+                false,
+                m.style.line_style,
+                stroke,
+            );
             let end_style = if m.style.end_end == LineEnd::None {
                 LineEnd::ClosedArrow
             } else {
                 m.style.end_end
             };
-            draw_line_end(painter, to_pos(*end), to_pos(*start), m.style.start_end, stroke, stroke_col);
-            draw_line_end(painter, to_pos(*start), to_pos(*end), end_style, stroke, stroke_col);
+            draw_line_end(
+                painter,
+                to_pos(*end),
+                to_pos(*start),
+                m.style.start_end,
+                stroke,
+                stroke_col,
+            );
+            draw_line_end(
+                painter,
+                to_pos(*start),
+                to_pos(*end),
+                end_style,
+                stroke,
+                stroke_col,
+            );
         }
         MarkupKind::Polyline { points } | MarkupKind::MeasurePolylength { points, .. } => {
             let spts: Vec<Pos2> = points.iter().copied().map(to_pos).collect();
             draw_styled_polyline(painter, &spts, false, m.style.line_style, stroke);
             if spts.len() >= 2 {
-                draw_line_end(painter, spts[1], spts[0], m.style.start_end, stroke, stroke_col);
+                draw_line_end(
+                    painter,
+                    spts[1],
+                    spts[0],
+                    m.style.start_end,
+                    stroke,
+                    stroke_col,
+                );
                 draw_line_end(
                     painter,
                     spts[spts.len() - 2],
@@ -3755,10 +4092,29 @@ fn draw_markup_on_canvas(
             draw_hatch_overlay(painter, xf, &pts, &[], m.style.hatch, stroke_col);
             draw_styled_polyline(painter, &spts, true, m.style.line_style, stroke);
         }
-        MarkupKind::Polygon { points } | MarkupKind::SketchPoly { points, closed: true, .. } => {
-            draw_polygon_with_fill_and_hatch(painter, xf, points, &[], fill_col, m.style.hatch, m.style.line_style, stroke, stroke_col);
+        MarkupKind::Polygon { points }
+        | MarkupKind::SketchPoly {
+            points,
+            closed: true,
+            ..
+        } => {
+            draw_polygon_with_fill_and_hatch(
+                painter,
+                xf,
+                points,
+                &[],
+                fill_col,
+                m.style.hatch,
+                m.style.line_style,
+                stroke,
+                stroke_col,
+            );
         }
-        MarkupKind::SketchPoly { points, closed: false, .. } => {
+        MarkupKind::SketchPoly {
+            points,
+            closed: false,
+            ..
+        } => {
             let spts: Vec<Pos2> = points.iter().copied().map(to_pos).collect();
             draw_styled_polyline(painter, &spts, false, m.style.line_style, stroke);
         }
@@ -3772,10 +4128,26 @@ fn draw_markup_on_canvas(
         | MarkupKind::MeasureVolume {
             points, cutouts, ..
         } => {
-            draw_polygon_with_fill_and_hatch(painter, xf, points, cutouts, fill_col, m.style.hatch, m.style.line_style, stroke, stroke_col);
+            draw_polygon_with_fill_and_hatch(
+                painter,
+                xf,
+                points,
+                cutouts,
+                fill_col,
+                m.style.hatch,
+                m.style.line_style,
+                stroke,
+                stroke_col,
+            );
             for hole in cutouts {
                 let hpts: Vec<Pos2> = hole.iter().copied().map(to_pos).collect();
-                draw_styled_polyline(painter, &hpts, true, LineStyle::Dashed, Stroke::new(sw, Color32::from_rgb(239, 68, 68)));
+                draw_styled_polyline(
+                    painter,
+                    &hpts,
+                    true,
+                    LineStyle::Dashed,
+                    Stroke::new(sw, Color32::from_rgb(239, 68, 68)),
+                );
             }
         }
         MarkupKind::Ink { strokes } => {
@@ -3785,7 +4157,12 @@ fn draw_markup_on_canvas(
             }
         }
         MarkupKind::Highlight { strokes } => {
-            let hi_col = Color32::from_rgba_unmultiplied(sc[0], sc[1], sc[2], (m.style.opacity * 170.0) as u8);
+            let hi_col = Color32::from_rgba_unmultiplied(
+                sc[0],
+                sc[1],
+                sc[2],
+                (m.style.opacity * 170.0) as u8,
+            );
             let hi_stroke = Stroke::new((m.style.line_width * xf.scale as f32).max(6.0), hi_col);
             for s in strokes {
                 let spts: Vec<Pos2> = s.iter().copied().map(to_pos).collect();
@@ -3803,8 +4180,18 @@ fn draw_markup_on_canvas(
             if let Some(fc) = fill_col {
                 painter.rect_filled(sr, CornerRadius::same(4), fc);
             }
-            painter.rect_stroke(sr, CornerRadius::same(4), Stroke::new(sw.max(1.8), stroke_col), egui::StrokeKind::Inside);
-            painter.rect_stroke(sr.shrink(3.5), CornerRadius::same(2), Stroke::new(1.0, stroke_col), egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                sr,
+                CornerRadius::same(4),
+                Stroke::new(sw.max(1.8), stroke_col),
+                egui::StrokeKind::Inside,
+            );
+            painter.rect_stroke(
+                sr.shrink(3.5),
+                CornerRadius::same(2),
+                Stroke::new(1.0, stroke_col),
+                egui::StrokeKind::Inside,
+            );
             let title_px = (sr.height() * 0.34).clamp(7.0, 28.0);
             let sub_px = (sr.height() * 0.20).clamp(5.5, 14.0);
             let clipped = painter.with_clip_rect(sr.shrink(3.0));
@@ -3852,19 +4239,42 @@ fn draw_markup_on_canvas(
                 );
                 painter.rect_stroke(sr, CornerRadius::ZERO, stroke, egui::StrokeKind::Inside);
             } else {
-                painter.rect_filled(sr, CornerRadius::same(2), Color32::from_rgba_unmultiplied(240, 244, 250, 220));
+                painter.rect_filled(
+                    sr,
+                    CornerRadius::same(2),
+                    Color32::from_rgba_unmultiplied(240, 244, 250, 220),
+                );
                 painter.rect_stroke(sr, CornerRadius::same(2), stroke, egui::StrokeKind::Inside);
-                painter.text(sr.center(), egui::Align2::CENTER_CENTER, format!("[Imagen: {caption}]"), FontId::proportional(11.0), stroke_col);
+                painter.text(
+                    sr.center(),
+                    egui::Align2::CENTER_CENTER,
+                    format!("[Imagen: {caption}]"),
+                    FontId::proportional(11.0),
+                    stroke_col,
+                );
             }
         }
-        MarkupKind::Legend { pos, title, width_pt } => {
+        MarkupKind::Legend {
+            pos,
+            title,
+            width_pt,
+        } => {
             let row_h = 18.0;
             let h = 34.0 + (legend_rows.len().max(1) as f32) * row_h;
             let tl = to_pos(*pos);
             let w_px = (*width_pt * xf.scale).max(200.0) as f32;
             let lr = Rect::from_min_size(tl, Vec2::new(w_px, h));
-            painter.rect_filled(lr, CornerRadius::same(4), Color32::from_rgba_unmultiplied(255, 255, 255, 242));
-            painter.rect_stroke(lr, CornerRadius::same(4), Stroke::new(1.5, stroke_col), egui::StrokeKind::Inside);
+            painter.rect_filled(
+                lr,
+                CornerRadius::same(4),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 242),
+            );
+            painter.rect_stroke(
+                lr,
+                CornerRadius::same(4),
+                Stroke::new(1.5, stroke_col),
+                egui::StrokeKind::Inside,
+            );
             painter.rect_filled(
                 Rect::from_min_size(tl, Vec2::new(w_px, 24.0)),
                 CornerRadius::ZERO,
@@ -3918,19 +4328,23 @@ fn draw_markup_on_canvas(
                 );
             }
         }
-        MarkupKind::Redaction {
-            rect,
-            overlay_text,
-        } => {
+        MarkupKind::Redaction { rect, overlay_text } => {
             let sr = screen_rect(xf, *rect);
-            painter.rect_filled(sr, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(15, 15, 20, 155));
+            painter.rect_filled(
+                sr,
+                CornerRadius::ZERO,
+                Color32::from_rgba_unmultiplied(15, 15, 20, 155),
+            );
             // Diagonal warning hatch lines indicating pending (not yet destructively applied) redaction
             let step = 12.0_f32;
             let clipped = painter.with_clip_rect(sr);
             let mut x = sr.left() - sr.height();
             while x < sr.right() {
                 clipped.line_segment(
-                    [Pos2::new(x, sr.bottom()), Pos2::new(x + sr.height(), sr.top())],
+                    [
+                        Pos2::new(x, sr.bottom()),
+                        Pos2::new(x + sr.height(), sr.top()),
+                    ],
                     Stroke::new(1.0, Color32::from_rgba_unmultiplied(239, 68, 68, 125)),
                 );
                 x += step;
@@ -3982,12 +4396,32 @@ fn draw_markup_on_canvas(
                 let l = d.len().max(1e-6);
                 let n = Point2::new(-d.y / l, d.x / l);
                 let tick = 5.0 / xf.scale.max(0.05);
-                painter.line_segment([to_pos(*start - n * tick), to_pos(*start + n * tick)], ext_stroke);
-                painter.line_segment([to_pos(*end - n * tick), to_pos(*end + n * tick)], ext_stroke);
+                painter.line_segment(
+                    [to_pos(*start - n * tick), to_pos(*start + n * tick)],
+                    ext_stroke,
+                );
+                painter.line_segment(
+                    [to_pos(*end - n * tick), to_pos(*end + n * tick)],
+                    ext_stroke,
+                );
             }
             painter.line_segment([to_pos(da), to_pos(db)], stroke);
-            draw_line_end(painter, to_pos(db), to_pos(da), m.style.start_end, stroke, stroke_col);
-            draw_line_end(painter, to_pos(da), to_pos(db), m.style.end_end, stroke, stroke_col);
+            draw_line_end(
+                painter,
+                to_pos(db),
+                to_pos(da),
+                m.style.start_end,
+                stroke,
+                stroke_col,
+            );
+            draw_line_end(
+                painter,
+                to_pos(da),
+                to_pos(db),
+                m.style.end_end,
+                stroke,
+                stroke_col,
+            );
             // Subtle vertex anchor markers at the exact measured points
             if selected {
                 let anchor_col = stroke_col.gamma_multiply(0.85);
@@ -4006,7 +4440,12 @@ fn draw_markup_on_canvas(
             if m.measurement_opts().is_some_and(|o| o.show_caption)
                 && let Some(disp) = &metrics.primary_display
             {
-                draw_caption_pill(painter, to_pos(*vertex) + Vec2::new(16.0, -14.0), disp, stroke_col);
+                draw_caption_pill(
+                    painter,
+                    to_pos(*vertex) + Vec2::new(16.0, -14.0),
+                    disp,
+                    stroke_col,
+                );
             }
         }
         MarkupKind::MeasureRadius {
@@ -4024,7 +4463,14 @@ fn draw_markup_on_canvas(
             let sc_pt = to_pos(c);
             painter.circle_stroke(sc_pt, (r * xf.scale) as f32, stroke);
             painter.line_segment([sc_pt, to_pos(*edge)], stroke);
-            draw_line_end(painter, sc_pt, to_pos(*edge), LineEnd::ClosedArrow, stroke, stroke_col);
+            draw_line_end(
+                painter,
+                sc_pt,
+                to_pos(*edge),
+                LineEnd::ClosedArrow,
+                stroke,
+                stroke_col,
+            );
             if m.measurement_opts().is_some_and(|o| o.show_caption)
                 && let Some(disp) = &metrics.primary_display
             {
@@ -4036,8 +4482,22 @@ fn draw_markup_on_canvas(
             let r = p1.dist(*p2) * 0.5;
             painter.circle_stroke(to_pos(c), (r * xf.scale) as f32, stroke);
             painter.line_segment([to_pos(*p1), to_pos(*p2)], stroke);
-            draw_line_end(painter, to_pos(*p2), to_pos(*p1), LineEnd::ClosedArrow, stroke, stroke_col);
-            draw_line_end(painter, to_pos(*p1), to_pos(*p2), LineEnd::ClosedArrow, stroke, stroke_col);
+            draw_line_end(
+                painter,
+                to_pos(*p2),
+                to_pos(*p1),
+                LineEnd::ClosedArrow,
+                stroke,
+                stroke_col,
+            );
+            draw_line_end(
+                painter,
+                to_pos(*p1),
+                to_pos(*p2),
+                LineEnd::ClosedArrow,
+                stroke,
+                stroke_col,
+            );
             if m.measurement_opts().is_some_and(|o| o.show_caption)
                 && let Some(disp) = &metrics.primary_display
             {
@@ -4184,11 +4644,20 @@ fn callout_text_rect(rect: Rect, scale: f32) -> Rect {
 }
 
 pub(crate) fn fit_callout_text(ctx: &egui::Context, markup: &mut Markup, keep_bottom: bool) {
-    let MarkupKind::Callout { knee, box_rect, text, .. } = &mut markup.kind else {
+    let MarkupKind::Callout {
+        knee,
+        box_rect,
+        text,
+        ..
+    } = &mut markup.kind
+    else {
         return;
     };
     let inner = callout_text_rect(
-        Rect::from_min_size(Pos2::ZERO, Vec2::new(box_rect.width() as f32, box_rect.height() as f32)),
+        Rect::from_min_size(
+            Pos2::ZERO,
+            Vec2::new(box_rect.width() as f32, box_rect.height() as f32),
+        ),
         1.0,
     );
     let galley = ctx.fonts_mut(|fonts| {
@@ -4210,13 +4679,7 @@ pub(crate) fn fit_callout_text(ctx: &egui::Context, markup: &mut Markup, keep_bo
     }
 }
 
-fn draw_wrapped_box_text(
-    painter: &Painter,
-    rect: Rect,
-    text: &str,
-    font_px: f32,
-    color: Color32,
-) {
+fn draw_wrapped_box_text(painter: &Painter, rect: Rect, text: &str, font_px: f32, color: Color32) {
     let inner = rect.shrink2(Vec2::new(5.0, 3.0));
     if inner.width() <= 6.0 || inner.height() <= 6.0 {
         return;
@@ -4231,7 +4694,9 @@ fn draw_wrapped_box_text(
         )
     });
     if galley.size().y > inner.height() && fitted_px > 6.5 {
-        let ratio = (inner.height() / galley.size().y.max(1.0)).sqrt().clamp(0.55, 0.95);
+        let ratio = (inner.height() / galley.size().y.max(1.0))
+            .sqrt()
+            .clamp(0.55, 0.95);
         fitted_px = (fitted_px * ratio).max(6.2);
         galley = painter.ctx().fonts_mut(|f| {
             f.layout(
@@ -4242,7 +4707,9 @@ fn draw_wrapped_box_text(
             )
         });
     }
-    painter.with_clip_rect(inner).galley(inner.left_top(), galley, color);
+    painter
+        .with_clip_rect(inner)
+        .galley(inner.left_top(), galley, color);
 }
 
 fn draw_box_shape(
@@ -4275,7 +4742,11 @@ fn draw_box_shape(
                 sr.right_bottom(),
                 sr.left_bottom(),
             ];
-            painter.add(egui::Shape::convex_polygon(pts, fill.unwrap_or(Color32::TRANSPARENT), stroke));
+            painter.add(egui::Shape::convex_polygon(
+                pts,
+                fill.unwrap_or(Color32::TRANSPARENT),
+                stroke,
+            ));
         }
         BoxShape::Hexagon => {
             let dx = sr.width() * 0.2;
@@ -4287,7 +4758,11 @@ fn draw_box_shape(
                 Pos2::new(sr.left() + dx, sr.bottom()),
                 Pos2::new(sr.left(), sr.center().y),
             ];
-            painter.add(egui::Shape::convex_polygon(pts, fill.unwrap_or(Color32::TRANSPARENT), stroke));
+            painter.add(egui::Shape::convex_polygon(
+                pts,
+                fill.unwrap_or(Color32::TRANSPARENT),
+                stroke,
+            ));
         }
     }
 }
@@ -4405,7 +4880,12 @@ fn draw_styled_polyline(
 }
 
 fn draw_dashed_rect(painter: &Painter, r: Rect, stroke: Stroke, dash: f32, gap: f32) {
-    let c = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+    let c = [
+        r.left_top(),
+        r.right_top(),
+        r.right_bottom(),
+        r.left_bottom(),
+    ];
     for i in 0..4 {
         draw_dashed_segment(painter, c[i], c[(i + 1) % 4], stroke, dash, gap);
     }
@@ -4484,7 +4964,11 @@ fn draw_line_end(
             painter.circle_filled(to, sz * 0.35, color);
         }
         LineEnd::Square => {
-            painter.rect_filled(Rect::from_center_size(to, Vec2::splat(sz * 0.6)), CornerRadius::ZERO, color);
+            painter.rect_filled(
+                Rect::from_center_size(to, Vec2::splat(sz * 0.6)),
+                CornerRadius::ZERO,
+                color,
+            );
         }
         LineEnd::Diamond => {
             let r = sz * 0.45;
@@ -4515,7 +4999,11 @@ fn draw_count_marker(painter: &Painter, center: Pos2, style: CountStyle, color: 
             painter.circle_filled(center, 5.5, color);
         }
         CountStyle::Square => {
-            painter.rect_filled(Rect::from_center_size(center, Vec2::splat(10.0)), CornerRadius::same(1), color);
+            painter.rect_filled(
+                Rect::from_center_size(center, Vec2::splat(10.0)),
+                CornerRadius::same(1),
+                color,
+            );
         }
         CountStyle::Triangle => {
             let r = 6.5;
@@ -4548,8 +5036,17 @@ fn draw_count_marker(painter: &Painter, center: Pos2, style: CountStyle, color: 
 fn draw_caption_pill(painter: &Painter, center: Pos2, text: &str, color: Color32) {
     let w = (text.chars().count() as f32 * 6.8 + 14.0).max(42.0);
     let r = Rect::from_center_size(center, Vec2::new(w, 18.0));
-    painter.rect_filled(r, CornerRadius::same(3), Color32::from_rgba_unmultiplied(255, 255, 255, 232));
-    painter.rect_stroke(r, CornerRadius::same(3), Stroke::new(1.0, color), egui::StrokeKind::Inside);
+    painter.rect_filled(
+        r,
+        CornerRadius::same(3),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 232),
+    );
+    painter.rect_stroke(
+        r,
+        CornerRadius::same(3),
+        Stroke::new(1.0, color),
+        egui::StrokeKind::Inside,
+    );
     painter.text(
         center,
         egui::Align2::CENTER_CENTER,
@@ -4581,8 +5078,15 @@ fn draw_creation_preview(
             current,
             ..
         } => match tool {
-            ActiveTool::Line | ActiveTool::Arrow | ActiveTool::Calibrate | ActiveTool::MeasureLength | ActiveTool::MeasureDiameter => {
-                painter.line_segment([to_pos(*start), to_pos(*current)], Stroke::new(2.0, theme.accent_cyan));
+            ActiveTool::Line
+            | ActiveTool::Arrow
+            | ActiveTool::Calibrate
+            | ActiveTool::MeasureLength
+            | ActiveTool::MeasureDiameter => {
+                painter.line_segment(
+                    [to_pos(*start), to_pos(*current)],
+                    Stroke::new(2.0, theme.accent_cyan),
+                );
                 painter.circle_filled(to_pos(*start), 3.5, theme.accent_red);
                 painter.circle_filled(to_pos(*current), 3.5, theme.accent_red);
             }
@@ -4598,12 +5102,20 @@ fn draw_creation_preview(
             }
             ActiveTool::Snapshot => {
                 let r = screen_rect(xf, Rect2::from_min_max(*start, *current));
-                painter.rect_filled(r, CornerRadius::ZERO, theme.accent_cyan.gamma_multiply(0.12));
+                painter.rect_filled(
+                    r,
+                    CornerRadius::ZERO,
+                    theme.accent_cyan.gamma_multiply(0.12),
+                );
                 draw_dashed_rect(painter, r, Stroke::new(1.8, theme.accent_cyan), 6.0, 4.0);
             }
             ActiveTool::VisualSearch => {
                 let r = screen_rect(xf, Rect2::from_min_max(*start, *current));
-                painter.rect_filled(r, CornerRadius::same(2), theme.accent_amber.gamma_multiply(0.16));
+                painter.rect_filled(
+                    r,
+                    CornerRadius::same(2),
+                    theme.accent_amber.gamma_multiply(0.16),
+                );
                 draw_dashed_rect(painter, r, Stroke::new(1.8, theme.accent_amber), 5.0, 3.0);
             }
             ActiveTool::Hyperlink => {
@@ -4614,15 +5126,26 @@ fn draw_creation_preview(
             }
             ActiveTool::Redaction => {
                 let r = screen_rect(xf, Rect2::from_min_max(*start, *current));
-                painter.rect_filled(r, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(15, 15, 20, 140));
-                painter.rect_stroke(r, CornerRadius::ZERO, Stroke::new(1.8, theme.accent_red), egui::StrokeKind::Inside);
+                painter.rect_filled(
+                    r,
+                    CornerRadius::ZERO,
+                    Color32::from_rgba_unmultiplied(15, 15, 20, 140),
+                );
+                painter.rect_stroke(
+                    r,
+                    CornerRadius::ZERO,
+                    Stroke::new(1.8, theme.accent_red),
+                    egui::StrokeKind::Inside,
+                );
             }
             _ => {
                 let r = screen_rect(xf, Rect2::from_min_max(*start, *current));
                 painter.rect_stroke(r, CornerRadius::ZERO, stroke, egui::StrokeKind::Inside);
             }
         },
-        CreationState::ThreePoint { points, current, .. } => {
+        CreationState::ThreePoint {
+            points, current, ..
+        } => {
             let mut spts: Vec<Pos2> = points.iter().copied().map(to_pos).collect();
             spts.push(to_pos(*current));
             painter.add(egui::Shape::line(spts, stroke));
@@ -4635,14 +5158,20 @@ fn draw_creation_preview(
             if let Some(k) = knee {
                 let box_rect = callout_box_at(*k, *current, 165.0, 36.0);
                 painter.line_segment([to_pos(*arrow_tip), to_pos(*k)], stroke);
-                painter.line_segment([to_pos(*k), to_pos(callout_landing(box_rect, *k).1)], stroke);
+                painter.line_segment(
+                    [to_pos(*k), to_pos(callout_landing(box_rect, *k).1)],
+                    stroke,
+                );
                 let rect = screen_rect(xf, box_rect);
                 painter.rect_stroke(rect, CornerRadius::ZERO, stroke, egui::StrokeKind::Inside);
             } else {
                 painter.line_segment([to_pos(*arrow_tip), to_pos(*current)], stroke);
             }
         }
-        CreationState::CloudPlus { cloud_rect, current } => {
+        CreationState::CloudPlus {
+            cloud_rect,
+            current,
+        } => {
             let sr = screen_rect(xf, *cloud_rect);
             painter.rect_stroke(sr, CornerRadius::ZERO, stroke, egui::StrokeKind::Inside);
             let (knee, box_rect) = cloud_callout_layout(*cloud_rect, *current);
@@ -4711,8 +5240,14 @@ fn draw_magnifier_loupe(
     let span_u = 0.025;
     let span_v = span_u * (page.width_pt / page.height_pt.max(1.0)) as f32;
     let uv = Rect::from_min_max(
-        Pos2::new((uv_x - span_u).clamp(0.0, 1.0), (uv_y - span_v).clamp(0.0, 1.0)),
-        Pos2::new((uv_x + span_u).clamp(0.0, 1.0), (uv_y + span_v).clamp(0.0, 1.0)),
+        Pos2::new(
+            (uv_x - span_u).clamp(0.0, 1.0),
+            (uv_y - span_v).clamp(0.0, 1.0),
+        ),
+        Pos2::new(
+            (uv_x + span_u).clamp(0.0, 1.0),
+            (uv_y + span_v).clamp(0.0, 1.0),
+        ),
     );
 
     painter.rect_filled(box_rect, CornerRadius::same(6), Color32::WHITE);
@@ -4724,9 +5259,26 @@ fn draw_magnifier_loupe(
     } else {
         theme.accent_red
     };
-    painter.line_segment([Pos2::new(box_rect.left(), c.y), Pos2::new(box_rect.right(), c.y)], Stroke::new(1.0, cross_col));
-    painter.line_segment([Pos2::new(c.x, box_rect.top()), Pos2::new(c.x, box_rect.bottom())], Stroke::new(1.0, cross_col));
-    painter.rect_stroke(box_rect, CornerRadius::same(6), Stroke::new(1.8, cross_col), egui::StrokeKind::Inside);
+    painter.line_segment(
+        [
+            Pos2::new(box_rect.left(), c.y),
+            Pos2::new(box_rect.right(), c.y),
+        ],
+        Stroke::new(1.0, cross_col),
+    );
+    painter.line_segment(
+        [
+            Pos2::new(c.x, box_rect.top()),
+            Pos2::new(c.x, box_rect.bottom()),
+        ],
+        Stroke::new(1.0, cross_col),
+    );
+    painter.rect_stroke(
+        box_rect,
+        CornerRadius::same(6),
+        Stroke::new(1.8, cross_col),
+        egui::StrokeKind::Inside,
+    );
 
     if let Some(sr) = snap_res {
         painter.text(

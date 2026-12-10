@@ -1,7 +1,7 @@
 use crate::geometry::math::Point2;
 use crate::model::document::DocumentTab;
 use crate::pdf::io::open_pdf_from_bytes;
-use crate::pdf::renderer::{RgbaImageData, default_interpreter_settings, render_page_rgba};
+use crate::pdf::renderer::{RgbaImageData, default_interpreter_settings, render_page_from_pdf};
 use hayro::RenderSettings;
 use hayro::hayro_syntax::Pdf;
 use lopdf::content::{Content, Operation};
@@ -68,14 +68,7 @@ impl Affine2D {
         let d = cos;
         let tx = center.x - (a * (center.x + dx) + b * (center.y + dy));
         let ty = center.y - (c * (center.x + dx) + d * (center.y + dy));
-        Self {
-            a,
-            b,
-            tx,
-            c,
-            d,
-            ty,
-        }
+        Self { a, b, tx, c, d, ty }
     }
 
     /// Exact 6-DOF 2D affine solver from 3 corresponding point pairs (Bluebeam 3-point alignment).
@@ -90,21 +83,13 @@ impl Affine2D {
         let solve = |v0: f64, v1: f64, v2: f64| -> (f64, f64, f64) {
             let da = v0 * (p1.y - p2.y) - p0.y * (v1 - v2) + (v1 * p2.y - v2 * p1.y);
             let db = p0.x * (v1 - v2) - v0 * (p1.x - p2.x) + (p1.x * v2 - p2.x * v1);
-            let dt = p0.x * (p1.y * v2 - p2.y * v1)
-                - p0.y * (p1.x * v2 - p2.x * v1)
+            let dt = p0.x * (p1.y * v2 - p2.y * v1) - p0.y * (p1.x * v2 - p2.x * v1)
                 + v0 * (p1.x * p2.y - p2.x * p1.y);
             (da / det, db / det, dt / det)
         };
         let (a, b, tx) = solve(q0.x, q1.x, q2.x);
         let (c, d, ty) = solve(q0.y, q1.y, q2.y);
-        Some(Self {
-            a,
-            b,
-            tx,
-            c,
-            d,
-            ty,
-        })
+        Some(Self { a, b, tx, c, d, ty })
     }
 }
 
@@ -141,8 +126,8 @@ pub struct OverlayConfig {
 impl Default for OverlayConfig {
     fn default() -> Self {
         Self {
-            color_a: [220, 38, 38],  // Red (Rev A)
-            color_b: [22, 163, 74],  // Green (Rev B)
+            color_a: [220, 38, 38], // Red (Rev A)
+            color_b: [22, 163, 74], // Green (Rev B)
             alignment: OverlayAlignmentMode::AutoTranslate,
             max_side_px: 1800,
             page_pairs: Vec::new(),
@@ -378,8 +363,8 @@ pub fn overlay_pdf_pages(
         let w_b_pt = w_b_pt as f64;
         let h_b_pt = h_b_pt as f64;
 
-        let img_a = render_page_rgba(bytes_a, pa, config.max_side_px, &interp, &rs)?;
-        let img_b = render_page_rgba(bytes_b, pb, config.max_side_px, &interp, &rs)?;
+        let img_a = render_page_from_pdf(&pdf_a, pa, config.max_side_px, &interp, &rs)?;
+        let img_b = render_page_from_pdf(&pdf_b, pb, config.max_side_px, &interp, &rs)?;
         let w = img_a.width;
         let h = img_a.height;
         if w == 0 || h == 0 || img_b.width == 0 || img_b.height == 0 {

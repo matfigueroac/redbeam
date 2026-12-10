@@ -14,3 +14,4 @@ pub mod status_bar;
 pub mod theme;
 pub mod tool_chest_panel;
 pub mod toolbars;
+mod welcome;

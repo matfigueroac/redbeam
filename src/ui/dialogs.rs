@@ -410,7 +410,12 @@ pub fn draw_active_modal(
                     ui.separator();
                     ui.horizontal(|ui| {
                         if ui
-                            .add(egui::Button::new(RichText::new("Aplicar escala").color(theme.text_on_accent)).fill(theme.accent_red))
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Aplicar escala").color(theme.text_on_accent),
+                                )
+                                .fill(theme.accent_red),
+                            )
                             .clicked()
                             && let Ok(val) = known_value_str.trim().replace(',', ".").parse::<f64>()
                             && val > 0.0
@@ -463,10 +468,14 @@ pub fn draw_active_modal(
                     if draft.separate_xy {
                         ui.horizontal(|ui| {
                             ui.label("Y:");
-                            ui.add(egui::TextEdit::singleline(custom_y_paper_str).desired_width(60.0));
+                            ui.add(
+                                egui::TextEdit::singleline(custom_y_paper_str).desired_width(60.0),
+                            );
                             ui.label(draft.y_paper_unit.suffix());
                             ui.label("=");
-                            ui.add(egui::TextEdit::singleline(custom_y_real_str).desired_width(70.0));
+                            ui.add(
+                                egui::TextEdit::singleline(custom_y_real_str).desired_width(70.0),
+                            );
                             ui.label(draft.y_real_unit.suffix());
                         });
                     }
@@ -479,7 +488,11 @@ pub fn draw_active_modal(
                             .width(150.0)
                             .show_ui(ui, |ui| {
                                 for &u in LengthUnit::ALL {
-                                    ui.selectable_value(&mut draft.display_unit, u, u.display_name());
+                                    ui.selectable_value(
+                                        &mut draft.display_unit,
+                                        u,
+                                        u.display_name(),
+                                    );
                                 }
                             });
                         egui::ComboBox::from_id_salt("dlg_prec_u")
@@ -497,7 +510,12 @@ pub fn draw_active_modal(
                     ui.separator();
                     ui.horizontal(|ui| {
                         if ui
-                            .add(egui::Button::new(RichText::new("Aceptar").color(theme.text_on_accent)).fill(theme.accent_red))
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Aceptar").color(theme.text_on_accent),
+                                )
+                                .fill(theme.accent_red),
+                            )
                             .clicked()
                         {
                             apply_custom_strings_to_draft(
@@ -557,7 +575,11 @@ pub fn draw_active_modal(
                             .width(150.0)
                             .show_ui(ui, |ui| {
                                 for &u in LengthUnit::ALL {
-                                    ui.selectable_value(&mut draft.display_unit, u, u.display_name());
+                                    ui.selectable_value(
+                                        &mut draft.display_unit,
+                                        u,
+                                        u.display_name(),
+                                    );
                                 }
                             });
                         egui::ComboBox::from_id_salt("vp_prec_u")
@@ -572,7 +594,12 @@ pub fn draw_active_modal(
                     ui.separator();
                     ui.horizontal(|ui| {
                         if ui
-                            .add(egui::Button::new(RichText::new("Guardar Viewport").color(theme.text_on_accent)).fill(theme.accent_red))
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Guardar Viewport").color(theme.text_on_accent),
+                                )
+                                .fill(theme.accent_red),
+                            )
                             .clicked()
                         {
                             apply_custom_strings_to_draft(
@@ -627,7 +654,12 @@ pub fn draw_active_modal(
                     ui.separator();
                     ui.horizontal(|ui| {
                         if ui
-                            .add(egui::Button::new(RichText::new("Insertar en lámina").color(theme.text_on_accent)).fill(theme.accent_red))
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Insertar en lámina").color(theme.text_on_accent),
+                                )
+                                .fill(theme.accent_red),
+                            )
                             .clicked()
                             && let (Ok(w), Ok(h), Some(tab)) = (
                                 width_str.trim().replace(',', ".").parse::<f64>(),
@@ -710,12 +742,19 @@ pub fn draw_active_modal(
                     ui.separator();
                     ui.horizontal(|ui| {
                         if ui
-                            .add(egui::Button::new(RichText::new("Insertar sello").color(theme.text_on_accent)).fill(theme.accent_red))
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Insertar sello").color(theme.text_on_accent),
+                                )
+                                .fill(theme.accent_red),
+                            )
                             .clicked()
                             && let Some(tab) = tab
                         {
                             let idx = tab.active_page_index();
-                            if let Some((pw, ph)) = tab.pages.get(idx).map(|p| (p.width_pt, p.height_pt)) {
+                            if let Some((pw, ph)) =
+                                tab.pages.get(idx).map(|p| (p.width_pt, p.height_pt))
+                            {
                                 tab.push_undo();
                                 let c = [color[0], color[1], color[2], 255];
                                 let m = Markup::new(
@@ -903,18 +942,45 @@ pub fn draw_active_modal(
                         ("L", "Línea"),
                         ("R / E / P", "Rectángulo / Elipse / Polígono"),
                         ("H / S", "Resaltador / Sello"),
-                        ("Shift+L / Shift+A / Shift+V", "Medir Longitud / Área / Volumen"),
+                        (
+                            "Shift+L / Shift+A / Shift+V",
+                            "Medir Longitud / Área / Volumen",
+                        ),
                         ("G", "Instantánea (captura región PNG al portapapeles)"),
-                        ("1 .. 8", "Herramientas rápidas de Mis herramientas"),
+                        ("1 .. 9", "Herramientas rápidas de Mis herramientas"),
                         ("Shift (al dibujar)", "Bloqueo ortogonal 45° / 90°"),
                         ("Alt + arrastrar esquina de nube", "Editar solo ese vértice"),
-                        ("Doble clic en texto", "Editar texto directamente en el plano"),
+                        (
+                            "Doble clic en texto",
+                            "Editar texto directamente en el plano",
+                        ),
                         ("Ctrl+Enter / Esc al editar texto", "Guardar / Cancelar"),
-                        ("Espacio + Arrastrar / Rueda", "Mover plano / Zoom al cursor"),
-                        ("Ctrl+O / Ctrl+S / Ctrl+Z / Ctrl+Y", "Abrir / Guardar / Deshacer / Rehacer"),
+                        (
+                            "Espacio + Arrastrar / Rueda",
+                            "Mover plano / Zoom al cursor",
+                        ),
+                        (
+                            "Ctrl+O / Ctrl+S / Ctrl+Z / Ctrl+Y",
+                            "Abrir / Guardar / Deshacer / Rehacer",
+                        ),
                         ("Ctrl+K", "Paleta de comandos rápida"),
-                        ("Ctrl+0 / Ctrl+1 / Ctrl++ / Ctrl+-", "Ajustar página / 100% / Zoom"),
-                        ("RePág / AvPág", "Página anterior / Página siguiente"),
+                        (
+                            "Ctrl+0 / Ctrl+1 / Ctrl++ / Ctrl+-",
+                            "Ajustar página / 100% / Zoom",
+                        ),
+                        (
+                            "RePág / AvPág · Inicio / Fin",
+                            "Lámina anterior / siguiente · primera / última",
+                        ),
+                        ("Ctrl+X / Ctrl+C / Ctrl+V", "Cortar / copiar / pegar marcas"),
+                        (
+                            "Ctrl+F · Enter / Mayús+Enter",
+                            "Buscar · siguiente / anterior",
+                        ),
+                        (
+                            "F8 / F9 / F10 / F11",
+                            "Marcas / izquierda / derecha / enfoque",
+                        ),
                     ];
                     egui::Grid::new("sc_grid")
                         .num_columns(2)
@@ -978,7 +1044,12 @@ pub fn draw_active_modal(
                 .open(&mut keep_open)
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("⌘").strong().size(14.0).color(theme.accent_red));
+                        ui.label(
+                            RichText::new("⌘")
+                                .strong()
+                                .size(14.0)
+                                .color(theme.accent_red),
+                        );
                         let te = ui.add(
                             egui::TextEdit::singleline(query)
                                 .hint_text("Buscar herramienta, escala (ej. 1:50), o acción...")
@@ -1125,10 +1196,7 @@ pub fn draw_active_modal(
                             close_clicked = true;
                         }
                         if ui
-                            .button(
-                                RichText::new("Descartar cambios")
-                                    .color(theme.accent_red),
-                            )
+                            .button(RichText::new("Descartar cambios").color(theme.accent_red))
                             .clicked()
                         {
                             if let Some(idx) = tab_idx {
@@ -1280,7 +1348,7 @@ pub fn draw_active_modal(
                             }
                         });
                     if visibility_toggled {
-                        tab.dirty = true;
+                        tab.mark_edited();
                     }
                     if let Some(rid) = remove_id {
                         tab.push_undo();
@@ -1865,7 +1933,10 @@ pub fn draw_active_modal(
                 .show(ctx, |ui| {
                     ui.set_min_width(500.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Archivos PDF ({}):", input_files.len())).strong());
+                        ui.label(
+                            RichText::new(format!("Archivos PDF ({}):", input_files.len()))
+                                .strong(),
+                        );
                         if ui.button("+ Seleccionar PDFs...").clicked()
                             && let Some(files) = rfd::FileDialog::new()
                                 .add_filter("Documentos PDF", &["pdf"])
@@ -1887,10 +1958,8 @@ pub fn draw_active_modal(
                             .max_height(80.0)
                             .show(ui, |ui| {
                                 for f in input_files.iter() {
-                                    let name = f
-                                        .file_name()
-                                        .and_then(|s| s.to_str())
-                                        .unwrap_or("PDF");
+                                    let name =
+                                        f.file_name().and_then(|s| s.to_str()).unwrap_or("PDF");
                                     ui.label(RichText::new(format!("• {name}")).size(11.0));
                                 }
                             });
@@ -1940,7 +2009,9 @@ pub fn draw_active_modal(
                         ui.indent("batch_stamp_ind", |ui| {
                             ui.horizontal(|ui| {
                                 ui.label("Título:");
-                                ui.add(egui::TextEdit::singleline(stamp_title).desired_width(160.0));
+                                ui.add(
+                                    egui::TextEdit::singleline(stamp_title).desired_width(160.0),
+                                );
                                 ui.label("Color:");
                                 ui.color_edit_button_srgb(stamp_color);
                             });
@@ -2059,7 +2130,10 @@ pub fn draw_active_modal(
                 .open(&mut keep_open)
                 .show(ctx, |ui| {
                     ui.set_min_width(360.0);
-                    ui.checkbox(enabled, "Activar numeración autoincremental al colocar marca");
+                    ui.checkbox(
+                        enabled,
+                        "Activar numeración autoincremental al colocar marca",
+                    );
                     ui.add_enabled_ui(*enabled, |ui| {
                         egui::Grid::new("seq_cfg_grid")
                             .num_columns(2)
@@ -2567,6 +2641,12 @@ fn build_palette_commands(has_doc: bool, theme_mode: ThemeMode) -> Vec<PaletteCo
                     scale: PageScale::from_metric_ratio(200.0),
                     apply_all: false,
                 },
+            },
+            PaletteCommand {
+                category: "Vista",
+                label: "Mostrar u ocultar herramientas",
+                shortcut: "F11",
+                action: UiAction::ToggleFocusMode,
             },
             PaletteCommand {
                 category: "Vista",

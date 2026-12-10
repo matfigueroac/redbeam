@@ -35,6 +35,7 @@ fn parse_args() -> LaunchConfig {
 }
 
 fn main() -> eframe::Result<()> {
+    let show_markups = std::env::args().any(|arg| arg == "--markups");
     let mut args = std::env::args().skip(1).peekable();
     if args.peek().is_some_and(|a| a == "--export-demo") {
         let _ = args.next();
@@ -63,6 +64,12 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "RedBeam",
         options,
-        Box::new(move |cc| Ok(Box::new(RedBimApp::new(cc, launch)))),
+        Box::new(move |cc| {
+            let mut app = RedBimApp::new(cc, launch);
+            if show_markups {
+                app.panels.markups_open = true;
+            }
+            Ok(Box::new(app))
+        }),
     )
 }

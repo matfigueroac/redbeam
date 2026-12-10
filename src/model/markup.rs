@@ -193,7 +193,8 @@ pub enum BoxShape {
 }
 
 impl BoxShape {
-    pub const ALL: &'static [Self] = &[Self::Rectangle, Self::Circle, Self::Triangle, Self::Hexagon];
+    pub const ALL: &'static [Self] =
+        &[Self::Rectangle, Self::Circle, Self::Triangle, Self::Hexagon];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -586,8 +587,8 @@ impl MarkupAttachment {
     /// Decodes a local PNG/JPEG photo, downscales to at most `1024px` max dimension
     /// to keep embedded PDF sizes fast & compact, and encodes as base64 JPEG.
     pub fn from_image_bytes(caption: impl Into<String>, raw_bytes: &[u8]) -> Result<Self, String> {
-        let img = image::load_from_memory(raw_bytes)
-            .map_err(|e| format!("Imagen no válida: {e}"))?;
+        let img =
+            image::load_from_memory(raw_bytes).map_err(|e| format!("Imagen no válida: {e}"))?;
         let resized = if img.width() > 1024 || img.height() > 1024 {
             img.thumbnail(1024, 1024)
         } else {
@@ -1037,19 +1038,38 @@ impl Markup {
 
     /// Computes total cost (`quantity_in_display_unit * unit_cost`) when `unit_cost` is assigned.
     pub fn total_cost(&self, page_scale: &PageScale, viewports: &[ViewportScale]) -> Option<f64> {
+        self.unit_cost?;
+        self.cost_from_metrics(
+            page_scale,
+            viewports,
+            &self.compute_metrics(page_scale, viewports),
+        )
+    }
+
+    pub(crate) fn cost_from_metrics(
+        &self,
+        page_scale: &PageScale,
+        viewports: &[ViewportScale],
+        m: &ComputedMetrics,
+    ) -> Option<f64> {
         let unit_cost = self.unit_cost?;
         let anchor = self.anchor_point();
         let scale = resolve_scale_at(page_scale, viewports, anchor);
         let opts = self.measurement_opts();
-        let m = self.compute_metrics(page_scale, viewports);
         let qty = if let Some(v) = m.volume_m3 {
-            let vu = opts.and_then(|o| o.volume_unit_override).unwrap_or(scale.volume_unit);
+            let vu = opts
+                .and_then(|o| o.volume_unit_override)
+                .unwrap_or(scale.volume_unit);
             vu.from_cu_meters(v)
         } else if let Some(a) = m.area_m2 {
-            let au = opts.and_then(|o| o.area_unit_override).unwrap_or(scale.area_unit);
+            let au = opts
+                .and_then(|o| o.area_unit_override)
+                .unwrap_or(scale.area_unit);
             au.from_sq_meters(a)
         } else if let Some(l) = m.length_m.or(m.perimeter_m) {
-            let lu = opts.and_then(|o| o.length_unit_override).unwrap_or(scale.display_unit);
+            let lu = opts
+                .and_then(|o| o.length_unit_override)
+                .unwrap_or(scale.display_unit);
             lu.from_meters(l)
         } else if let Some(c) = m.count {
             c as f64

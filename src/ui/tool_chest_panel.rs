@@ -42,14 +42,25 @@ pub fn draw_tool_chest_panel(
             *compact = !*compact;
             compact_toggled = true;
         }
-        if ui
+        let reset = ui
             .small_button("↺")
-            .on_hover_text("Restaurar conjuntos predeterminados de RedBeam")
-            .clicked()
-        {
-            *chest = ToolChest::default_chilean_sets();
-            chest.save();
-        }
+            .on_hover_text("Restaurar conjuntos predeterminados de RedBeam");
+        egui::Popup::from_toggle_button_response(&reset)
+            .width(245.0)
+            .show(|ui| {
+                ui.strong("¿Restaurar la caja de herramientas?");
+                ui.label("Se reemplazarán los conjuntos personalizados y los símbolos guardados.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancelar").clicked() {
+                        ui.close();
+                    }
+                    if ui.button("Restaurar").clicked() {
+                        *chest = ToolChest::default_chilean_sets();
+                        chest.save();
+                        ui.close();
+                    }
+                });
+            });
     });
     ui.add_space(4.0);
 
@@ -107,7 +118,7 @@ pub fn draw_tool_chest_panel(
                     continue;
                 }
 
-                let items_snapshot: Vec<(usize, ToolChestItem)> = chest.sets[set_idx]
+                let items_snapshot: Vec<_> = chest.sets[set_idx]
                     .items
                     .iter()
                     .enumerate()
@@ -117,7 +128,6 @@ pub fn draw_tool_chest_panel(
                             || it.subject.to_lowercase().contains(&q)
                             || it.tool.label_es().to_lowercase().contains(&q)
                     })
-                    .map(|(i, it)| (i, it.clone()))
                     .collect();
 
                 if items_snapshot.is_empty() {
@@ -131,7 +141,7 @@ pub fn draw_tool_chest_panel(
                     continue;
                 }
 
-                let cell_px = if *compact { 26.0 } else { 32.0 };
+                let cell_px = if *compact { 30.0 } else { 38.0 };
                 let gap = 5.0;
                 let cols =
                     (((ui.available_width() + gap) / (cell_px + gap)).floor() as usize).clamp(1, 9);
@@ -144,10 +154,13 @@ pub fn draw_tool_chest_panel(
                     .min_row_height(cell_px)
                     .spacing([gap, gap])
                     .show(ui, |ui| {
-                        for (grid_i, (real_idx, item)) in items_snapshot.iter().enumerate() {
+                        for (grid_i, &(real_idx, item)) in items_snapshot.iter().enumerate() {
                             let is_active = active_item_id == Some(item.id);
                             let card_size = Vec2::splat(cell_px);
                             let (rect, resp) = ui.allocate_exact_size(card_size, Sense::click());
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, &item.name)
+                            });
 
                             if ui.is_rect_visible(rect) {
                                 let bg = if is_active {
@@ -157,7 +170,7 @@ pub fn draw_tool_chest_panel(
                                 } else {
                                     theme.card_bg
                                 };
-                                let border = if is_active {
+                                let border = if is_active || resp.has_focus() {
                                     Stroke::new(1.5, theme.accent_red)
                                 } else if resp.hovered() {
                                     Stroke::new(1.2, theme.border_strong)
@@ -175,7 +188,7 @@ pub fn draw_tool_chest_panel(
                                 paint_tool_chest_preview(ui.painter(), rect, item, theme);
 
                                 // Number badge 1..8 on Mis herramientas (matches Bluebeam screenshot!)
-                                if is_my && *real_idx < 9 {
+                                if is_my && real_idx < 9 {
                                     ui.painter().text(
                                         egui::pos2(rect.right() - 4.0, rect.top() + 3.0),
                                         egui::Align2::RIGHT_TOP,
@@ -205,7 +218,7 @@ pub fn draw_tool_chest_panel(
                                 }
                             }
 
-                            let quick_key = if is_my && *real_idx < 9 {
+                            let quick_key = if is_my && real_idx < 9 {
                                 Some(real_idx + 1)
                             } else {
                                 None
@@ -225,7 +238,7 @@ pub fn draw_tool_chest_panel(
                                     "Cambiar a Modo Propiedades"
                                 };
                                 if ui.button(mode_lbl).clicked() {
-                                    toggle_mode_idx = Some(*real_idx);
+                                    toggle_mode_idx = Some(real_idx);
                                     ui.close();
                                 }
                                 if ui.button("Secuencia automática (#)...").clicked() {
@@ -235,7 +248,7 @@ pub fn draw_tool_chest_panel(
                                     ui.close();
                                 }
                                 if ui.button("Eliminar de la caja").clicked() {
-                                    remove_idx = Some(*real_idx);
+                                    remove_idx = Some(real_idx);
                                     ui.close();
                                 }
                             });
@@ -293,7 +306,8 @@ fn draw_tool_hover_card(
         // Header: color dot + tool name + optional quick keycap (1..9)
         ui.horizontal(|ui| {
             let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-            ui.painter().circle_filled(dot_rect.center(), 4.5, swatch_col);
+            ui.painter()
+                .circle_filled(dot_rect.center(), 4.5, swatch_col);
             ui.label(
                 RichText::new(&item.name)
                     .strong()

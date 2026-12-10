@@ -135,7 +135,7 @@ pub fn export_markups_csv(tab: &DocumentTab, delimiter: CsvDelimiter) -> String 
             .map(|u| format!("{u:.2}"))
             .unwrap_or_default();
         let total_cost_s = m
-            .total_cost(&page.scale, &page.viewports)
+            .cost_from_metrics(&page.scale, &page.viewports, &metrics)
             .map(|c| {
                 sum_cost += c;
                 format!("{c:.0}")

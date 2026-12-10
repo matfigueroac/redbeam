@@ -89,7 +89,7 @@ pub fn draw_menu_bar(
             if ui
                 .add_enabled(
                     has_doc,
-                    egui::Button::new("Exportar Lista de Marcas (CSV Chile ;)"),
+                    egui::Button::new("Exportar todas las marcas (CSV Chile ;)"),
                 )
                 .clicked()
             {
@@ -99,7 +99,7 @@ pub fn draw_menu_bar(
             if ui
                 .add_enabled(
                     has_doc,
-                    egui::Button::new("Exportar Lista de Marcas (CSV ,)"),
+                    egui::Button::new("Exportar todas las marcas (CSV ,)"),
                 )
                 .clicked()
             {
@@ -107,7 +107,10 @@ pub fn draw_menu_bar(
                 ui.close();
             }
             if ui
-                .add_enabled(has_doc, egui::Button::new("Exportar marcas (.redbeam.json)..."))
+                .add_enabled(
+                    has_doc,
+                    egui::Button::new("Exportar marcas (.redbeam.json)..."),
+                )
                 .clicked()
             {
                 actions.push(UiAction::ExportMarkupsJson);
@@ -124,7 +127,10 @@ pub fn draw_menu_bar(
                 actions.push(UiAction::CombinePdfs);
                 ui.close();
             }
-            if ui.button("Procesamiento por lotes (Batch local)...").clicked() {
+            if ui
+                .button("Procesamiento por lotes (Batch local)...")
+                .clicked()
+            {
                 actions.push(UiAction::OpenDialog(DialogRequest::BatchProcess));
                 ui.close();
             }
@@ -156,6 +162,13 @@ pub fn draw_menu_bar(
                 ui.close();
             }
             ui.separator();
+            if ui
+                .add_enabled(has_sel, egui::Button::new("Cortar  (Ctrl+X)"))
+                .clicked()
+            {
+                actions.push(UiAction::CutSelected);
+                ui.close();
+            }
             if ui
                 .add_enabled(has_sel, egui::Button::new("Copiar  (Ctrl+C)"))
                 .clicked()
@@ -234,6 +247,16 @@ pub fn draw_menu_bar(
 
         ui.menu_button("Vista", |ui| {
             if ui
+                .add_enabled(
+                    has_doc,
+                    egui::Button::new("Mostrar u ocultar herramientas  (F11)"),
+                )
+                .clicked()
+            {
+                actions.push(UiAction::ToggleFocusMode);
+                ui.close();
+            }
+            if ui
                 .add_enabled(has_doc, egui::Button::new("Ajustar página  (Ctrl+0)"))
                 .clicked()
             {
@@ -269,7 +292,8 @@ pub fn draw_menu_bar(
                 actions.push(UiAction::ToggleSplitHorizontal);
                 ui.close();
             }
-            let is_split = tab.is_some_and(|t| t.split_mode != crate::model::document::SplitViewMode::None);
+            let is_split =
+                tab.is_some_and(|t| t.split_mode != crate::model::document::SplitViewMode::None);
             let is_synced = tab.is_some_and(|t| t.sync_split_views);
             if ui
                 .add_enabled(
@@ -287,7 +311,9 @@ pub fn draw_menu_bar(
             }
             ui.separator();
             let mut view_changed = false;
-            view_changed |= ui.checkbox(&mut settings.show_grid, "Mostrar grilla").changed();
+            view_changed |= ui
+                .checkbox(&mut settings.show_grid, "Mostrar grilla")
+                .changed();
             view_changed |= ui
                 .checkbox(&mut settings.dimmer_enabled, "Atenuar plano (Dimmer)")
                 .changed();
@@ -319,8 +345,14 @@ pub fn draw_menu_bar(
                 ui.close();
             }
             ui.separator();
-            ui.checkbox(&mut panels.left_open, "Panel izquierdo — Herramientas  (F9)");
-            ui.checkbox(&mut panels.right_open, "Panel derecho — Propiedades / Medición  (F10)");
+            ui.checkbox(
+                &mut panels.left_open,
+                "Panel izquierdo — Herramientas  (F9)",
+            );
+            ui.checkbox(
+                &mut panels.right_open,
+                "Panel derecho — Propiedades / Medición  (F10)",
+            );
             if ui
                 .add_enabled(
                     has_doc,
@@ -358,7 +390,10 @@ pub fn draw_menu_bar(
                 ui.close();
             }
             if ui
-                .add_enabled(has_doc, egui::Button::new("Rotar página -90° (Antihorario)"))
+                .add_enabled(
+                    has_doc,
+                    egui::Button::new("Rotar página -90° (Antihorario)"),
+                )
                 .clicked()
             {
                 actions.push(UiAction::RotatePage(page_idx, -90));
@@ -374,7 +409,10 @@ pub fn draw_menu_bar(
                 ui.close();
             }
             if ui
-                .add_enabled(has_doc, egui::Button::new("Encabezados y pies de página..."))
+                .add_enabled(
+                    has_doc,
+                    egui::Button::new("Encabezados y pies de página..."),
+                )
                 .clicked()
             {
                 actions.push(UiAction::OpenDialog(DialogRequest::HeadersAndFooters));
@@ -492,7 +530,10 @@ pub fn draw_menu_bar(
                 ui.close();
             }
             if ui
-                .add_enabled(has_doc, egui::Button::new("Reducir tamaño de archivo PDF..."))
+                .add_enabled(
+                    has_doc,
+                    egui::Button::new("Reducir tamaño de archivo PDF..."),
+                )
                 .clicked()
             {
                 actions.push(UiAction::OpenDialog(DialogRequest::ReduceFileSize));
@@ -546,7 +587,10 @@ pub fn draw_menu_bar(
                 ui.close();
             }
             if ui
-                .add_enabled(has_doc, egui::Button::new("Configurar escala y unidades..."))
+                .add_enabled(
+                    has_doc,
+                    egui::Button::new("Configurar escala y unidades..."),
+                )
                 .clicked()
             {
                 actions.push(UiAction::OpenDialog(DialogRequest::SetScale));
@@ -597,7 +641,10 @@ pub fn draw_menu_bar(
             }
             ui.separator();
             if ui
-                .add_enabled(has_doc, egui::Button::new("Columnas personalizadas y fórmulas..."))
+                .add_enabled(
+                    has_doc,
+                    egui::Button::new("Columnas personalizadas y fórmulas..."),
+                )
                 .clicked()
             {
                 actions.push(UiAction::OpenDialog(DialogRequest::ManageCustomColumns));
@@ -682,7 +729,11 @@ fn draw_window_buttons(ui: &mut egui::Ui, actions: &mut Vec<UiAction>) -> bool {
         ui.spacing_mut().item_spacing.x = 0.0;
         for (icon, label, command) in [
             ("×", "Cerrar RedBeam", ViewportCommand::Close),
-            (maximize_icon, maximize_label, ViewportCommand::Maximized(!maximized)),
+            (
+                maximize_icon,
+                maximize_label,
+                ViewportCommand::Maximized(!maximized),
+            ),
             ("−", "Minimizar ventana", ViewportCommand::Minimized(true)),
         ] {
             let button = ui.add(

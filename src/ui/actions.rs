@@ -82,6 +82,12 @@ pub enum UiAction {
     ApplyHeadersFooters(crate::pdf::headers_footers::HeaderFooterConfig),
     RemoveHeadersFooters,
     RunBatchJob(crate::pdf::batch::BatchJobConfig),
+    InsertImage {
+        doc_id: Uuid,
+        page: usize,
+        point: Point2,
+        path: PathBuf,
+    },
     AttachPhotoToSelected,
     DeleteAttachment {
         markup_id: Uuid,
@@ -99,6 +105,10 @@ pub enum UiAction {
     RunColorProcess(crate::pdf::color_process::ColorProcessConfig),
     RunReduceFileSize(crate::pdf::optimize::OptimizePreset),
     ExportCsv(CsvDelimiter),
+    ExportListCsv {
+        document: Uuid,
+        rows: Vec<Uuid>,
+    },
     ExportMarkupsJson,
     ImportMarkupsJson,
     CombinePdfs,
@@ -111,6 +121,8 @@ pub enum UiAction {
     Undo,
     Redo,
     CopySelected,
+    CutSelected,
+    MoveSelection(Point2),
     PasteClipboard,
     PasteInPlace,
     DuplicateSelected,
@@ -136,7 +148,10 @@ pub enum UiAction {
     Zoom100,
     ZoomStep(f64),
     GoToPage(usize),
+    VisibleThumbnails(Uuid, std::ops::Range<usize>),
+    ToggleFocusMode,
     JumpToMarkup(Uuid),
+    JumpToSearchMarkup(Uuid),
     LocateTextMarkup(Uuid),
     JumpToPageText(usize),
 

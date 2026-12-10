@@ -233,6 +233,7 @@ pub struct RedBimEmbeddedState {
 
 #[derive(Debug, Clone)]
 pub struct UndoSnapshot {
+    pub selected_ids: Vec<Uuid>,
     pub markups: Vec<Markup>,
     pub pages: Vec<PageModel>,
     pub layers: Vec<LayerItem>,
@@ -248,6 +249,7 @@ pub struct DocumentTab {
     pub file_path: Option<PathBuf>,
     pub raw_pdf_bytes: Arc<Vec<u8>>,
     pub(crate) render_revision: u64,
+    pub(crate) edit_revision: u64,
     pub pages: Vec<PageModel>,
     pub markups: Vec<Markup>,
     pub layers: Vec<LayerItem>,
@@ -266,6 +268,7 @@ pub struct DocumentTab {
     pub undo_stack: Vec<UndoSnapshot>,
     pub redo_stack: Vec<UndoSnapshot>,
     pub search_text_by_page: Vec<String>,
+    pub search_ready: bool,
 }
 
 impl DocumentTab {
@@ -304,6 +307,7 @@ impl DocumentTab {
             file_path,
             raw_pdf_bytes: raw_pdf_bytes.into(),
             render_revision: 0,
+            edit_revision: 0,
             pages,
             markups: Vec::new(),
             layers,
@@ -322,6 +326,7 @@ impl DocumentTab {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             search_text_by_page: vec![String::new(); page_count],
+            search_ready: false,
         }
     }
 
@@ -351,6 +356,23 @@ impl DocumentTab {
             .collect();
         snapshot.custom_columns = self.custom_columns.clone();
         snapshot
+    }
+
+    /// Keep the view order without copying excluded marks, history or PDF contents.
+    pub(crate) fn csv_snapshot(&self, rows: Option<&[Uuid]>) -> Option<Self> {
+        let mut snapshot = Self::new_with_pages(&self.title, None, Vec::new(), self.pages.clone());
+        snapshot.spaces = self.spaces.clone();
+        snapshot.custom_columns = self.custom_columns.clone();
+        snapshot.markups = if let Some(ids) = rows {
+            let mut index: std::collections::HashMap<_, _> =
+                self.markups.iter().map(|m| (m.id, m)).collect();
+            ids.iter()
+                .map(|id| index.remove(id).cloned())
+                .collect::<Option<_>>()?
+        } else {
+            self.markups.clone()
+        };
+        Some(snapshot)
     }
 
     pub(crate) fn markups_by_page(&self) -> Vec<Vec<&Markup>> {
@@ -396,6 +418,7 @@ impl DocumentTab {
 
     pub fn push_undo(&mut self) {
         self.undo_stack.push(UndoSnapshot {
+            selected_ids: self.selected_ids.clone(),
             markups: self.markups.clone(),
             pages: self.pages.clone(),
             layers: self.layers.clone(),
@@ -407,6 +430,16 @@ impl DocumentTab {
             self.undo_stack.remove(0);
         }
         self.redo_stack.clear();
+        self.mark_edited();
+    }
+
+    /// Invalidate derived views after external changes to document data.
+    pub fn invalidate_edit_views(&mut self) {
+        self.edit_revision = self.edit_revision.wrapping_add(1);
+    }
+
+    pub(crate) fn mark_edited(&mut self) {
+        self.invalidate_edit_views();
         self.dirty = true;
     }
 
@@ -418,8 +451,7 @@ impl DocumentTab {
         std::mem::swap(&mut self.bookmarks, &mut snapshot.bookmarks);
         std::mem::swap(&mut self.spaces, &mut snapshot.spaces);
         std::mem::swap(&mut self.custom_columns, &mut snapshot.custom_columns);
-        self.selected_ids
-            .retain(|id| self.markups.iter().any(|m| m.id == *id));
+        std::mem::swap(&mut self.selected_ids, &mut snapshot.selected_ids);
         if let Some(vp_id) = self.selected_viewport_id
             && !self
                 .pages
@@ -428,7 +460,7 @@ impl DocumentTab {
         {
             self.selected_viewport_id = None;
         }
-        self.dirty = true;
+        self.mark_edited();
         snapshot
     }
 
@@ -517,12 +549,22 @@ impl DocumentTab {
     }
 
     pub fn group_selected(&mut self) -> bool {
-        if self.selected_ids.len() < 2 {
+        let set = self.editable_selection();
+        if set.len() < 2 || set.len() != self.selected_ids.len() {
+            return false;
+        }
+        let mut groups = self
+            .markups
+            .iter()
+            .filter(|m| set.contains(&m.id))
+            .map(|m| m.group_id);
+        if let Some(Some(id)) = groups.next()
+            && groups.all(|g| g == Some(id))
+        {
             return false;
         }
         self.push_undo();
         let gid = Uuid::new_v4();
-        let set: HashSet<Uuid> = self.selected_ids.iter().copied().collect();
         for m in &mut self.markups {
             if set.contains(&m.id) {
                 m.group_id = Some(gid);
@@ -535,11 +577,12 @@ impl DocumentTab {
         if self.selected_ids.is_empty() {
             return false;
         }
-        let set: HashSet<Uuid> = self.selected_ids.iter().copied().collect();
-        if !self
-            .markups
-            .iter()
-            .any(|m| set.contains(&m.id) && m.group_id.is_some())
+        let set = self.editable_selection();
+        if set.len() != self.selected_ids.len()
+            || !self
+                .markups
+                .iter()
+                .any(|m| set.contains(&m.id) && m.group_id.is_some())
         {
             return false;
         }
@@ -553,109 +596,22 @@ impl DocumentTab {
     }
 
     pub fn delete_selected(&mut self) -> usize {
-        if self.selected_ids.is_empty() {
+        let ids = self.editable_selection();
+        if ids.is_empty() {
             return 0;
         }
-        let set: HashSet<Uuid> = self.selected_ids.iter().copied().collect();
-        let locked_layers: HashSet<String> = self
-            .layers
-            .iter()
-            .filter(|l| l.locked)
-            .map(|l| l.name.clone())
-            .collect();
-        let removable = self
-            .markups
-            .iter()
-            .filter(|m| set.contains(&m.id) && !m.locked && !locked_layers.contains(&m.layer))
-            .count();
-        if removable == 0 {
-            return 0;
-        }
-        let before = self.markups.len();
         self.push_undo();
-        self.markups
-            .retain(|m| !set.contains(&m.id) || m.locked || locked_layers.contains(&m.layer));
-        let removed = before - self.markups.len();
-        self.selected_ids
-            .retain(|id| self.markups.iter().any(|m| m.id == *id));
-        removed
-    }
-
-    pub fn bring_selected_to_front(&mut self) {
-        if self.selected_ids.is_empty() {
-            return;
-        }
-        let set: HashSet<Uuid> = self.selected_ids.iter().copied().collect();
-        let mut back = Vec::new();
-        let mut front = Vec::new();
-        for m in &self.markups {
-            if set.contains(&m.id) {
-                front.push(m.id);
-            } else {
-                back.push(m.id);
-            }
-        }
-        if front.is_empty() || back.is_empty() {
-            return;
-        }
-        back.extend(front);
-        let unchanged = self.markups.iter().zip(&back).all(|(m, id)| m.id == *id);
-        if unchanged {
-            return;
-        }
-        self.push_undo();
-        let mut back_m = Vec::new();
-        let mut front_m = Vec::new();
-        for m in self.markups.drain(..) {
-            if set.contains(&m.id) {
-                front_m.push(m);
-            } else {
-                back_m.push(m);
-            }
-        }
-        back_m.extend(front_m);
-        self.markups = back_m;
-    }
-
-    pub fn send_selected_to_back(&mut self) {
-        if self.selected_ids.is_empty() {
-            return;
-        }
-        let set: HashSet<Uuid> = self.selected_ids.iter().copied().collect();
-        let mut back = Vec::new();
-        let mut front = Vec::new();
-        for m in &self.markups {
-            if set.contains(&m.id) {
-                back.push(m.id);
-            } else {
-                front.push(m.id);
-            }
-        }
-        if back.is_empty() || front.is_empty() {
-            return;
-        }
-        back.extend(front);
-        let unchanged = self.markups.iter().zip(&back).all(|(m, id)| m.id == *id);
-        if unchanged {
-            return;
-        }
-        self.push_undo();
-        let mut back_m = Vec::new();
-        let mut front_m = Vec::new();
-        for m in self.markups.drain(..) {
-            if set.contains(&m.id) {
-                back_m.push(m);
-            } else {
-                front_m.push(m);
-            }
-        }
-        back_m.extend(front_m);
-        self.markups = back_m;
+        self.markups.retain(|m| !ids.contains(&m.id));
+        self.selected_ids.retain(|id| !ids.contains(id));
+        ids.len()
     }
 
     pub fn selected_markups(&self) -> Vec<&Markup> {
         let set: HashSet<Uuid> = self.selected_ids.iter().copied().collect();
-        self.markups.iter().filter(|m| set.contains(&m.id)).collect()
+        self.markups
+            .iter()
+            .filter(|m| set.contains(&m.id))
+            .collect()
     }
 
     pub fn export_embedded_state(&self) -> RedBimEmbeddedState {
@@ -787,10 +743,22 @@ impl DocumentTab {
         }
         self.push_undo();
 
-        let min_x = items.iter().map(|(_, r)| r.min_x).fold(f64::INFINITY, f64::min);
-        let max_x = items.iter().map(|(_, r)| r.max_x).fold(f64::NEG_INFINITY, f64::max);
-        let min_y = items.iter().map(|(_, r)| r.min_y).fold(f64::INFINITY, f64::min);
-        let max_y = items.iter().map(|(_, r)| r.max_y).fold(f64::NEG_INFINITY, f64::max);
+        let min_x = items
+            .iter()
+            .map(|(_, r)| r.min_x)
+            .fold(f64::INFINITY, f64::min);
+        let max_x = items
+            .iter()
+            .map(|(_, r)| r.max_x)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let min_y = items
+            .iter()
+            .map(|(_, r)| r.min_y)
+            .fold(f64::INFINITY, f64::min);
+        let max_y = items
+            .iter()
+            .map(|(_, r)| r.max_y)
+            .fold(f64::NEG_INFINITY, f64::max);
         let cx_all = (min_x + max_x) * 0.5;
         let cy_all = (min_y + max_y) * 0.5;
 
@@ -802,7 +770,10 @@ impl DocumentTab {
             }
             AlignKind::CenterX => {
                 for (idx, r) in items {
-                    translate_markup(&mut self.markups[idx], Point2::new(cx_all - r.center().x, 0.0));
+                    translate_markup(
+                        &mut self.markups[idx],
+                        Point2::new(cx_all - r.center().x, 0.0),
+                    );
                 }
             }
             AlignKind::Right => {
@@ -817,7 +788,10 @@ impl DocumentTab {
             }
             AlignKind::CenterY => {
                 for (idx, r) in items {
-                    translate_markup(&mut self.markups[idx], Point2::new(0.0, cy_all - r.center().y));
+                    translate_markup(
+                        &mut self.markups[idx],
+                        Point2::new(0.0, cy_all - r.center().y),
+                    );
                 }
             }
             AlignKind::Bottom => {
@@ -826,23 +800,39 @@ impl DocumentTab {
                 }
             }
             AlignKind::DistributeH if items.len() >= 3 => {
-                items.sort_by(|a, b| a.1.center().x.partial_cmp(&b.1.center().x).unwrap_or(std::cmp::Ordering::Equal));
+                items.sort_by(|a, b| {
+                    a.1.center()
+                        .x
+                        .partial_cmp(&b.1.center().x)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
                 let first = items.first().unwrap().1.center().x;
                 let last = items.last().unwrap().1.center().x;
                 let step = (last - first) / (items.len() - 1) as f64;
                 for (k, (idx, r)) in items.iter().enumerate() {
                     let target = first + step * k as f64;
-                    translate_markup(&mut self.markups[*idx], Point2::new(target - r.center().x, 0.0));
+                    translate_markup(
+                        &mut self.markups[*idx],
+                        Point2::new(target - r.center().x, 0.0),
+                    );
                 }
             }
             AlignKind::DistributeV if items.len() >= 3 => {
-                items.sort_by(|a, b| a.1.center().y.partial_cmp(&b.1.center().y).unwrap_or(std::cmp::Ordering::Equal));
+                items.sort_by(|a, b| {
+                    a.1.center()
+                        .y
+                        .partial_cmp(&b.1.center().y)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
                 let first = items.first().unwrap().1.center().y;
                 let last = items.last().unwrap().1.center().y;
                 let step = (last - first) / (items.len() - 1) as f64;
                 for (k, (idx, r)) in items.iter().enumerate() {
                     let target = first + step * k as f64;
-                    translate_markup(&mut self.markups[*idx], Point2::new(0.0, target - r.center().y));
+                    translate_markup(
+                        &mut self.markups[*idx],
+                        Point2::new(0.0, target - r.center().y),
+                    );
                 }
             }
             _ => {}

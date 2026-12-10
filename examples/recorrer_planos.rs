@@ -1,4 +1,4 @@
-//! Windows: cargo run --release --example recorrer_planos -- archivo.pdf
+//! Windows: cargo run --release --example recorrer_planos -- archivo.pdf [--cola]
 use eframe::egui;
 use redbim::app::{LaunchConfig, RedBimApp};
 use redbim::pdf::io::open_pdf_file;
@@ -12,6 +12,7 @@ use support::memory;
 struct Walk {
     app: RedBimApp,
     path: PathBuf,
+    queued: bool,
     warm_frames: u8,
     start: Option<Instant>,
     requested: Instant,
@@ -56,6 +57,15 @@ impl eframe::App for Walk {
         if self.start.is_none() {
             self.requested = Instant::now();
             self.start = Some(self.requested);
+            if self.queued {
+                self.app.open_files([self.path.clone()], &ctx);
+                println!(
+                    "{}",
+                    json!({"event": "queued",
+                    "setup_ms": self.requested.elapsed().as_secs_f64() * 1000.0})
+                );
+                return;
+            }
             let tab = open_pdf_file(&self.path).expect("abrir PDF de prueba");
             let parse_ms = self.requested.elapsed().as_secs_f64() * 1000.0;
             self.app.add_and_activate_tab(tab, &ctx);
@@ -70,7 +80,12 @@ impl eframe::App for Walk {
             self.requested.elapsed() < Duration::from_secs(120),
             "La página no quedó lista"
         );
-        let tab = &self.app.tabs[self.app.active_tab];
+        let Some(tab) = self.app.tabs.get(self.app.active_tab) else {
+            if let Some((message, _)) = &self.app.toast {
+                panic!("No se pudo abrir el PDF: {message}");
+            }
+            return;
+        };
         let page = tab.active_page_index();
         if !self.app.base_textures.contains_key(&(tab.id, page)) {
             return;
@@ -124,7 +139,7 @@ fn main() -> eframe::Result<()> {
         "RedBeam · Rendimiento",
         options,
         Box::new(move |cc| {
-            let app = RedBimApp::new(
+            let app = RedBimApp::for_benchmark(
                 cc,
                 LaunchConfig {
                     files: vec![],
@@ -137,6 +152,7 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(Walk {
                 app,
                 path,
+                queued: std::env::args_os().skip(2).any(|arg| arg == "--cola"),
                 warm_frames: 0,
                 start: None,
                 requested: Instant::now(),

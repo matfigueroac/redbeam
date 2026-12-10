@@ -23,7 +23,7 @@ Compatible con **Windows 10 22H2 y Windows 11 en x64**. La desinstalación está
 ## Qué puedes hacer
 
 - **Revisar planos.** Abre varios PDF en pestañas, navega por miniaturas y compara revisiones mediante una superposición de diferencias.
-- **Anotar sobre la lámina.** Agrega notas, flechas, nubes y sellos. Encuentra, filtra y exporta las marcas desde su lista.
+- **Anotar sobre la lámina.** Agrega notas, flechas, nubes y sellos. Abre la lista con **F8** para buscar, ordenar y exportar las marcas filtradas. Usa **F11** para revisar el plano sin paneles.
 - **Cubicar y presupuestar.** Calibra la escala con dos puntos, mide longitudes, áreas o volúmenes y registra conteos y precios unitarios. Exporta a CSV para Excel.
 - **Preparar entregas.** Combina, extrae y reorganiza páginas. Exporta PDF aplanados para fijar las marcas en la lámina.
 

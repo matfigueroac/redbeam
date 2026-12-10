@@ -1,11 +1,11 @@
+use crate::geometry::math::Point2;
 use crate::model::document::DocumentTab;
 use crate::model::markup::{
-    CountStyle, HatchPattern, LineEnd, LineStyle, MarkupStyle,
-    MeasurementOptions, NoteIcon,
+    CountStyle, HatchPattern, LineEnd, LineStyle, MarkupStyle, MeasurementOptions, NoteIcon,
 };
 use crate::model::settings::CsvDelimiter;
 use crate::model::tool_chest::ActiveTool;
-use crate::model::units::LengthUnit;
+use crate::model::units::{LengthUnit, PT_PER_MM};
 use crate::ui::actions::UiAction;
 use crate::ui::icons::{IconKind, icon_button};
 use crate::ui::menu_bar::PanelVisibility;
@@ -24,11 +24,7 @@ const QUICK_COLORS: &[[u8; 4]] = &[
     [255, 255, 255, 255], // White
 ];
 
-fn toolbar_group(
-    ui: &mut egui::Ui,
-    theme: &RedBimTheme,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
+fn toolbar_group(ui: &mut egui::Ui, theme: &RedBimTheme, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(theme.card_bg)
         .stroke(Stroke::new(1.0, theme.border))
@@ -55,7 +51,10 @@ fn tool_dropdown_group(
 ) {
     let any_active = tools.contains(&active_tool);
     let label_txt = if any_active {
-        RichText::new("▾").size(12.0).strong().color(theme.accent_red)
+        RichText::new("▾")
+            .size(12.0)
+            .strong()
+            .color(theme.accent_red)
     } else {
         RichText::new("▾").size(12.0).color(theme.text_secondary)
     };
@@ -82,10 +81,7 @@ fn tool_dropdown_group(
             ui.set_min_width(175.0);
             for &tool in tools {
                 let is_cur = active_tool == tool;
-                if ui
-                    .selectable_label(is_cur, tool.label_es())
-                    .clicked()
-                {
+                if ui.selectable_label(is_cur, tool.label_es()).clicked() {
                     actions.push(UiAction::SetTool(tool));
                 }
             }
@@ -106,6 +102,11 @@ pub fn draw_main_toolbar(
     let has_doc = tab.is_some();
     let can_undo = tab.as_ref().is_some_and(|t| !t.undo_stack.is_empty());
     let can_redo = tab.as_ref().is_some_and(|t| !t.redo_stack.is_empty());
+    let compact = ui.available_width() < 1020.0;
+    let selection = tab
+        .as_ref()
+        .filter(|t| !t.selected_ids.is_empty())
+        .map(|t| (t.id, t.selected_ids.len()));
 
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(6.0, 3.0);
@@ -339,7 +340,72 @@ pub fn draw_main_toolbar(
                 panels.markups_open = !panels.markups_open;
             }
         });
+        if let Some((id, count)) = selection {
+            let title = if compact {
+                format!("{count} sel. ▾")
+            } else {
+                format!("Selección · {count} ▾")
+            };
+            let button = ui.button(title).on_hover_text("Mover, agrupar y ordenar marcas");
+            egui::Popup::from_toggle_button_response(&button)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .width(248.0)
+                .show(|ui| selection_controls(ui, id, count, actions));
+        }
     });
+}
+
+fn selection_controls(
+    ui: &mut egui::Ui,
+    doc: uuid::Uuid,
+    count: usize,
+    actions: &mut Vec<UiAction>,
+) {
+    let key = egui::Id::unique(("paper_offset", doc));
+    let mut offset = ui
+        .data(|data| data.get_temp::<[f64; 2]>(key))
+        .unwrap_or_default();
+    ui.strong("Desplazar en el papel");
+    ui.label("X hacia la derecha · Y hacia abajo");
+    ui.horizontal(|ui| {
+        for (axis, value) in ["X", "Y"].into_iter().zip(&mut offset) {
+            ui.add(
+                egui::DragValue::new(value)
+                    .prefix(format!("{axis} "))
+                    .suffix(" mm")
+                    .speed(0.1)
+                    .range(-10000.0..=10000.0),
+            );
+        }
+    });
+    ui.data_mut(|data| data.insert_temp(key, offset));
+    if ui
+        .add_enabled(
+            offset != [0.0; 2],
+            egui::Button::new("Aplicar desplazamiento"),
+        )
+        .clicked()
+    {
+        actions.push(UiAction::MoveSelection(Point2::new(
+            offset[0] * PT_PER_MM,
+            offset[1] * PT_PER_MM,
+        )));
+        ui.close();
+    }
+    ui.separator();
+    for (label, enabled, action) in [
+        ("Duplicar", true, UiAction::DuplicateSelected),
+        ("Agrupar", count > 1, UiAction::GroupSelected),
+        ("Desagrupar", true, UiAction::UngroupSelected),
+        ("Bloquear o desbloquear", true, UiAction::ToggleLockSelected),
+        ("Traer al frente", true, UiAction::BringToFront),
+        ("Enviar al fondo", true, UiAction::SendToBack),
+    ] {
+        if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+            actions.push(action);
+            ui.close();
+        }
+    }
 }
 
 fn draw_style_controls(
@@ -402,12 +468,25 @@ fn draw_style_controls(
             .corner_radius(CornerRadius::same(4))
             .inner_margin(egui::Margin::symmetric(8, 2))
             .show(ui, |ui| {
-                ui.label(RichText::new(badge).size(11.5).strong().color(theme.accent_cyan));
+                ui.label(
+                    RichText::new(badge)
+                        .size(11.5)
+                        .strong()
+                        .color(theme.accent_cyan),
+                );
             });
 
         // Stroke color picker + quick swatches
-        ui.label(RichText::new("Trazo:").size(11.5).color(theme.text_secondary));
-        let mut s_rgb = [style.stroke_color[0], style.stroke_color[1], style.stroke_color[2]];
+        ui.label(
+            RichText::new("Trazo:")
+                .size(11.5)
+                .color(theme.text_secondary),
+        );
+        let mut s_rgb = [
+            style.stroke_color[0],
+            style.stroke_color[1],
+            style.stroke_color[2],
+        ];
         if ui.color_edit_button_srgb(&mut s_rgb).changed() {
             style.stroke_color = [s_rgb[0], s_rgb[1], s_rgb[2], 255];
             style.text_color = style.stroke_color;
@@ -421,7 +500,10 @@ fn draw_style_controls(
                 r,
                 CornerRadius::same(3),
                 col,
-                Stroke::new(if is_cur { 1.8 } else { 0.8 }, if is_cur { Color32::WHITE } else { theme.border }),
+                Stroke::new(
+                    if is_cur { 1.8 } else { 0.8 },
+                    if is_cur { Color32::WHITE } else { theme.border },
+                ),
                 egui::StrokeKind::Inside,
             );
             if resp.clicked() {
@@ -452,7 +534,11 @@ fn draw_style_controls(
         ui.separator();
 
         // Line width
-        ui.label(RichText::new("Grosor:").size(11.5).color(theme.text_secondary));
+        ui.label(
+            RichText::new("Grosor:")
+                .size(11.5)
+                .color(theme.text_secondary),
+        );
         if ui
             .add(
                 egui::DragValue::new(&mut style.line_width)
@@ -466,7 +552,11 @@ fn draw_style_controls(
         }
 
         // Opacity
-        ui.label(RichText::new("Opac.:").size(11.5).color(theme.text_secondary));
+        ui.label(
+            RichText::new("Opac.:")
+                .size(11.5)
+                .color(theme.text_secondary),
+        );
         let mut op_pct = (style.opacity * 100.0).round();
         if ui
             .add(
@@ -540,7 +630,10 @@ fn draw_style_controls(
                 .width(105.0)
                 .show_ui(ui, |ui| {
                     for &h in HatchPattern::ALL {
-                        if ui.selectable_value(&mut style.hatch, h, h.label()).changed() {
+                        if ui
+                            .selectable_value(&mut style.hatch, h, h.label())
+                            .changed()
+                        {
                             style_dirty = true;
                         }
                     }
@@ -557,7 +650,11 @@ fn draw_style_controls(
                 | ActiveTool::Stamp
         ) || first_kind.is_measurement()
         {
-            ui.label(RichText::new("Texto:").size(11.5).color(theme.text_secondary));
+            ui.label(
+                RichText::new("Texto:")
+                    .size(11.5)
+                    .color(theme.text_secondary),
+            );
             if ui
                 .add(
                     egui::DragValue::new(&mut style.font_size)
@@ -648,7 +745,11 @@ fn draw_style_controls(
                     }
                 });
             if first_kind == ActiveTool::MeasureVolume {
-                ui.label(RichText::new("Prof.:").size(11.5).color(theme.text_secondary));
+                ui.label(
+                    RichText::new("Prof.:")
+                        .size(11.5)
+                        .color(theme.text_secondary),
+                );
                 if ui
                     .add(
                         egui::DragValue::new(&mut meas_opts.depth_meters)
@@ -690,10 +791,9 @@ fn draw_style_controls(
                 .filter(|l| l.locked)
                 .map(|l| l.name.clone())
                 .collect();
-            let any_unlocked = tab
-                .markups
-                .iter()
-                .any(|m| selected_ids.contains(&m.id) && !m.locked && !locked_layers.contains(&m.layer));
+            let any_unlocked = tab.markups.iter().any(|m| {
+                selected_ids.contains(&m.id) && !m.locked && !locked_layers.contains(&m.layer)
+            });
             if any_unlocked {
                 tab.push_undo();
                 for m in &mut tab.markups {

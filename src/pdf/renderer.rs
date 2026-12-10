@@ -29,6 +29,11 @@ pub struct RgbaImageData {
 
 #[derive(Debug, Clone)]
 pub enum RenderCommand {
+    SetViewport {
+        doc_id: Option<Uuid>,
+        primary: usize,
+        secondary: Option<usize>,
+    },
     LoadDocument {
         doc_id: Uuid,
         revision: u64,
@@ -92,7 +97,7 @@ pub enum RenderResult {
         is_secondary: bool,
         crop_rect_pt: Rect2,
         generation: u64,
-        image: RgbaImageData,
+        image: eframe::egui::ColorImage,
     },
     SnapReady {
         doc_id: Uuid,
@@ -169,16 +174,16 @@ impl PdfRenderWorker {
                     let interp_settings = viewer_interpreter_settings();
                     let render_settings = RenderSettings::default();
 
-                    while let Ok(first) = fast_rx.recv() {
-                        let mut batch = vec![first];
-                        while let Ok(more) = fast_rx.try_recv() {
-                            batch.push(more);
+                    let mut latest_base: HashMap<(Uuid, usize), (u32, u64)> = HashMap::new();
+                    let mut latest_tile: HashMap<TileKey, TileJob> = HashMap::new();
+                    let mut viewport = None;
+                    loop {
+                        let mut first = None;
+                        if latest_base.is_empty() && latest_tile.is_empty() {
+                            let Ok(command) = fast_rx.recv() else { break };
+                            first = Some(command);
                         }
-
-                        let mut latest_base: HashMap<(Uuid, usize), (u32, u64)> = HashMap::new();
-                        let mut latest_tile: HashMap<TileKey, TileJob> = HashMap::new();
-
-                        for cmd in batch {
+                        for cmd in first.into_iter().chain(fast_rx.try_iter()) {
                             match cmd {
                                 RenderCommand::LoadDocument {
                                     doc_id,
@@ -202,6 +207,13 @@ impl PdfRenderWorker {
                                             repaint_cb();
                                         }
                                     }
+                                }
+                                RenderCommand::SetViewport {
+                                    doc_id,
+                                    primary,
+                                    secondary,
+                                } => {
+                                    viewport = Some(doc_id.map(|id| (id, primary, secondary)));
                                 }
                                 RenderCommand::CloseDocument { doc_id } => {
                                     docs.remove(&doc_id);
@@ -235,7 +247,38 @@ impl PdfRenderWorker {
                             }
                         }
 
-                        for ((doc_id, page_index), (max_side_px, generation)) in latest_base {
+                        // Reconsider priority after every raster, including work queued mid-render.
+                        let visible = viewport.flatten();
+                        if viewport.is_some() {
+                            latest_tile.retain(|&(id, page, secondary), _| {
+                                visible.is_some_and(|(doc, primary, split)| {
+                                    id == doc
+                                        && if secondary {
+                                            split == Some(page)
+                                        } else {
+                                            primary == page
+                                        }
+                                })
+                            });
+                        }
+                        let base = visible
+                            .and_then(|(doc, primary, split)| {
+                                latest_base.remove_entry(&(doc, primary)).or_else(|| {
+                                    split.and_then(|page| latest_base.remove_entry(&(doc, page)))
+                                })
+                            })
+                            .or_else(|| {
+                                if latest_tile.is_empty() {
+                                    latest_base
+                                        .keys()
+                                        .next()
+                                        .copied()
+                                        .and_then(|key| latest_base.remove_entry(&key))
+                                } else {
+                                    None
+                                }
+                            });
+                        if let Some(((doc_id, page_index), (max_side_px, generation))) = base {
                             if let Some(cached) = docs.get(&doc_id) {
                                 match render_page_from_pdf(
                                     &cached.pdf,
@@ -263,42 +306,49 @@ impl PdfRenderWorker {
                                     }
                                 }
                             }
+                            continue;
                         }
 
-                        for (
+                        if let Some((
                             (doc_id, page_index, is_secondary),
                             (crop_rect_pt, out_w, out_h, generation),
-                        ) in latest_tile
+                        )) = latest_tile
+                            .keys()
+                            .next()
+                            .copied()
+                            .and_then(|key| latest_tile.remove_entry(&key))
+                            && let Some(cached) = docs.get(&doc_id)
                         {
-                            if let Some(cached) = docs.get(&doc_id) {
-                                match render_tile_from_pdf(
-                                    &cached.pdf,
-                                    page_index,
-                                    crop_rect_pt,
-                                    out_w,
-                                    out_h,
-                                    &interp_settings,
-                                    &render_settings,
-                                ) {
-                                    Ok(image) => {
-                                        let _ = res_tx.send(RenderResult::TileReady {
-                                            doc_id,
-                                            revision: cached.revision,
-                                            page_index,
-                                            is_secondary,
-                                            crop_rect_pt,
-                                            generation,
-                                            image,
-                                        });
-                                        repaint_cb();
-                                    }
-                                    Err(message) => {
-                                        let _ = res_tx.send(RenderResult::Error {
-                                            doc_id,
-                                            revision: cached.revision,
-                                            message,
-                                        });
-                                    }
+                            match render_tile_from_pdf(
+                                &cached.pdf,
+                                page_index,
+                                crop_rect_pt,
+                                out_w,
+                                out_h,
+                                &interp_settings,
+                                &render_settings,
+                            ) {
+                                Ok(image) => {
+                                    let _ = res_tx.send(RenderResult::TileReady {
+                                        doc_id,
+                                        revision: cached.revision,
+                                        page_index,
+                                        is_secondary,
+                                        crop_rect_pt,
+                                        generation,
+                                        image: eframe::egui::ColorImage::from_rgba_premultiplied(
+                                            [image.width, image.height],
+                                            &image.premul_rgba,
+                                        ),
+                                    });
+                                    repaint_cb();
+                                }
+                                Err(message) => {
+                                    let _ = res_tx.send(RenderResult::Error {
+                                        doc_id,
+                                        revision: cached.revision,
+                                        message,
+                                    });
                                 }
                             }
                         }
@@ -420,7 +470,9 @@ impl PdfRenderWorker {
                 let _ = self.fast_tx.send(cmd.clone());
                 let _ = self.bg_tx.send(cmd);
             }
-            RenderCommand::RenderBasePage { .. } | RenderCommand::RenderTile { .. } => {
+            RenderCommand::SetViewport { .. }
+            | RenderCommand::RenderBasePage { .. }
+            | RenderCommand::RenderTile { .. } => {
                 let _ = self.fast_tx.send(cmd);
             }
             RenderCommand::RenderThumbnail { .. }
@@ -495,7 +547,7 @@ pub fn render_page_rgba(
     )
 }
 
-fn render_page_from_pdf(
+pub(crate) fn render_page_from_pdf(
     pdf: &Pdf,
     page_index: usize,
     max_side_px: u32,
@@ -588,7 +640,14 @@ fn render_tile_from_pdf(
         * page.initial_transform(true).to_kurbo();
 
     let mut ctx = RenderContext::new(out_w, out_h);
-    render_into(page, &cache, interp_settings, render_settings, &mut ctx, transform);
+    render_into(
+        page,
+        &cache,
+        interp_settings,
+        render_settings,
+        &mut ctx,
+        transform,
+    );
     ctx.flush();
 
     let mut pixmap = Pixmap::new(out_w, out_h);
@@ -743,4 +802,89 @@ fn extract_snap_from_pdf(
     };
     interpret_page(page, &mut ctx, &mut dev);
     Ok(dev.index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pdf::demo_blueprint::create_blank_pdf_bytes;
+    use std::time::Duration;
+
+    #[test]
+    fn fast_worker_prioritizes_visible_page_and_latest_crop() {
+        let (repaint, ready) = channel();
+        let (resume, paused) = channel();
+        let paused = std::sync::Mutex::new(paused);
+        let worker = PdfRenderWorker::spawn(move || {
+            let _ = repaint.send(());
+            let _ = paused.lock().unwrap().recv_timeout(Duration::from_secs(5));
+        });
+        let doc_id = Uuid::new_v4();
+        worker.send(RenderCommand::LoadDocument {
+            doc_id,
+            revision: 0,
+            clean_pdf_bytes: Arc::new(create_blank_pdf_bytes(200., 300., 4)),
+        });
+        let request_page = |page_index| {
+            worker.send(RenderCommand::RenderBasePage {
+                doc_id,
+                page_index,
+                max_side_px: 100,
+                generation: 1,
+            })
+        };
+        let request_tile = |page_index, generation| {
+            worker.send(RenderCommand::RenderTile {
+                doc_id,
+                page_index,
+                is_secondary: false,
+                crop_rect_pt: Rect2::from_xywh(0., 0., 72., 72.),
+                out_w: 100,
+                out_h: 100,
+                generation,
+            })
+        };
+        let next = || {
+            ready.recv_timeout(Duration::from_secs(5)).unwrap();
+            let mut results = worker.drain_results();
+            assert_eq!(results.len(), 1);
+            results.pop().unwrap()
+        };
+
+        request_page(0);
+        assert!(matches!(
+            next(),
+            RenderResult::BasePageReady { page_index: 0, .. }
+        ));
+        request_page(1);
+        request_tile(0, 2);
+        worker.send(RenderCommand::SetViewport {
+            doc_id: Some(doc_id),
+            primary: 2,
+            secondary: None,
+        });
+        request_tile(2, 3);
+        request_tile(2, 4);
+        request_page(2);
+        resume.send(()).unwrap();
+        assert!(matches!(
+            next(),
+            RenderResult::BasePageReady { page_index: 2, .. }
+        ));
+        resume.send(()).unwrap();
+        assert!(matches!(
+            next(),
+            RenderResult::TileReady {
+                page_index: 2,
+                generation: 4,
+                ..
+            }
+        ));
+        resume.send(()).unwrap();
+        assert!(matches!(
+            next(),
+            RenderResult::BasePageReady { page_index: 1, .. }
+        ));
+        resume.send(()).unwrap();
+    }
 }

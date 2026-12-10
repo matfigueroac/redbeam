@@ -2,7 +2,16 @@
 
 ## Funcionalidades Implementadas
 
+### Trabajo con planos
+
+- **Abrir varios PDF** con `Ctrl+O` o arrastrándolos a la ventana. Se abren por orden, cada uno en su pestaña. Si falla un archivo, se continúa con el siguiente.
+- **Enfoque** con `F11`. Oculta las herramientas y los paneles para ampliar el área de lectura. Pulsa otra vez `F11` para volver. `Inicio` y `Fin` llevan a la primera y última página.
+- **Desplazamiento preciso** desde el menú **Selección** de la barra superior. Introduce X e Y en milímetros del papel y pulsa **Aplicar desplazamiento**. Los valores positivos mueven hacia la derecha y hacia abajo. La escala de la obra no cambia.
+- **Edición con bloqueos**. `Ctrl+X` corta las marcas editables. `Ctrl+V` pega con desplazamiento y `Ctrl+Mayús+V` conserva la posición. Deshacer recupera también la selección.
+- **Restaurar la caja** requiere confirmar el reemplazo de los conjuntos personalizados. Exporta los conjuntos que quieras conservar antes de restaurar.
+
 ### 1. Comentarios, Flechas, Nubes y Marcas
+- **Buscar en el plano** (`Ctrl+F`). Escribe texto, una medida o un código. Filtra por marcas o texto PDF y recorre los resultados con `Enter` y `Mayús+Enter`. Cada marca o lámina aparece una vez. El texto de imágenes escaneadas requiere OCR previo.
 - **Notas adhesivas** (`N`) con 15 estilos de ícono y editor junto a la nota. Haz clic en el plano, escribe y pulsa **Guardar**. Pasa el mouse sobre el ícono para leer la nota o haz clic para editarla. Guarda el PDF para conservar el comentario al cerrarlo.
 - **Notas y textos** en la barra derecha. Enumera las marcas con texto de todo el PDF en orden de creación. Haz clic en una fila para ubicar y seleccionar su marca.
 - **Cuadros de texto** (`T`) con formas configurables (Rectángulo, Círculo/Óvalo, Triángulo, Hexágono) y **Máquina de escribir** (`W`).
@@ -35,7 +44,9 @@
   - Guardado con **`/Annots` + `/AP` (Appearance Streams) + `/VP` + `/Measure` estándar ISO 32000-1** más estado lossless **`/RedBIMState`**.
   - Exportación a **PDF Aplanado** (marcas y mediciones dibujadas vectorialmente en el flujo de página) y **CSV / JSON**.
 - **Caja de herramientas (`Tool Chest`)**: `Mis herramientas` (atajos `1`–`8`), `Recientes`, `Arquitecto revisor`, `Contratista revisor`, `Ingeniero revisor`, `Mediciones generales (Chile)` y `Símbolos y sellos`, con soporte de **Modo Dibujo / Modo Propiedades** y persistencia local.
-- **Lista de marcas** en una ventana desde **Marcas** (`F8`), con filtros, edición de estado, salto directo a la marca y totales.
+- **Lista de marcas** desde **Marcas** (`F8`). Busca por texto, filtra por estado o limita la vista a la lámina actual. Haz clic en el encabezado para ordenar y en una marca para localizarla. **Quitar filtros** recupera la lista completa. El contador y los totales corresponden a las filas que cumplen los filtros. La longitud y el perímetro se suman por separado.
+- **Exportar vista CSV** guarda todas las filas que cumplen los filtros en el orden elegido, incluidas las que quedan fuera de pantalla. Usa punto y coma para Excel en Chile. Para incluir todas las marcas, usa **Archivo → Exportar todas las marcas**. Espera el aviso de finalización antes de abrir el archivo.
+- **Procesamiento en segundo plano** para cambios de color, censura, encabezados y reducción de tamaño. **Cancelar** o `Esc` descarta la operación en curso y conserva el documento. Las imágenes insertadas conservan el archivo original y generan su vista previa en segundo plano.
 - **Estilo** en la barra superior reúne color, relleno y opciones de trazo. Al seleccionar una flecha, esas opciones aparecen también junto a la marca. Al abrir un plano se ajusta al área del visor hasta cambiar el zoom o desplazar la vista.
 - **Vista dividida** vertical u horizontal con cámaras independientes, **Atenuador (`Dimmer`)**, **Miniaturas**, **Capas**, **Marcadores**, **Búsqueda de texto en PDF y marcas**, y **Temas Oscuro y Claro**.
 
