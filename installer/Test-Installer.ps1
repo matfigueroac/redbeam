@@ -38,18 +38,14 @@ function Export-Demo([string] $Destination) {
     }
 }
 
-$iconsArg = '/NOICONS'
+$iconsArg = '/TASKS=desktopicon'
 $oldShortcuts = @()
-$newShortcuts = @()
-if ($PreviousInstaller) {
-    $iconsArg = '/TASKS=desktopicon'
-    $programs = [Environment]::GetFolderPath('Programs')
-    $desktop = [Environment]::GetFolderPath('DesktopDirectory')
-    $oldShortcuts = @((Join-Path $programs 'RedBIM/RedBIM.lnk'), (Join-Path $desktop 'RedBIM.lnk'))
-    $newShortcuts = @((Join-Path $programs 'RedBeam/RedBeam.lnk'), (Join-Path $desktop 'RedBeam.lnk'))
-    foreach ($shortcut in $oldShortcuts + $newShortcuts) {
-        if (Test-Path -LiteralPath $shortcut) { throw "Ya existe el acceso directo $shortcut." }
-    }
+$programs = [Environment]::GetFolderPath('Programs')
+$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+if ($PreviousInstaller) { $oldShortcuts = @((Join-Path $programs 'RedBIM/RedBIM.lnk'), (Join-Path $desktop 'RedBIM.lnk')) }
+$newShortcuts = @((Join-Path $programs 'RedBeam/RedBeam.lnk'), (Join-Path $desktop 'RedBeam.lnk'))
+foreach ($shortcut in $oldShortcuts + $newShortcuts) {
+    if (Test-Path -LiteralPath $shortcut) { throw "Ya existe el acceso directo $shortcut." }
 }
 $installArgs = $quiet + @('/SP-', $iconsArg, "/DIR=`"$installed`"", "/LOG=`"$scratch/setup.log`"")
 $previousPath = $Installer
@@ -103,6 +99,37 @@ try {
     }
     $updatedPdf = Join-Path $scratch 'Plano exportado después de actualizar.pdf'
     Export-Demo $updatedPdf
+    $window = $null
+    try {
+        Start-Process -FilePath $newShortcuts[0]
+        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+        do {
+            Start-Sleep -Milliseconds 500
+            $window = Get-Process -Name redbim -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq $app } | Select-Object -First 1
+        } until (($window -and $window.MainWindowTitle -like 'RedBeam — Visor*' -and $window.Responding) -or [DateTime]::UtcNow -ge $deadline)
+        if (!$window -or $window.MainWindowTitle -notlike 'RedBeam — Visor*' -or !$window.Responding) {
+            throw 'El acceso de Inicio no abrió la ventana interactiva de RedBeam.'
+        }
+        $null = $window.Handle
+        if (!$window.CloseMainWindow() -or !$window.WaitForExit(15000) -or $window.ExitCode -ne 0) {
+            throw 'La ventana interactiva no cerró normalmente.'
+        }
+    } finally {
+        $startupLog = Join-Path $env:LOCALAPPDATA 'RedBeam/startup.log'
+        if (Test-Path -LiteralPath $startupLog) { Get-Content -LiteralPath $startupLog }
+        if ($window -and !$window.HasExited) { $window.Kill() }
+    }
+    $capture = Join-Path $scratch 'plano.png'
+    $process = Start-Process -FilePath $app -ArgumentList @("`"$updatedPdf`"", '--screenshot', "`"$capture`"") -PassThru
+    if (!$process.WaitForExit(90000)) {
+        $process.Kill()
+        throw 'La ventana de RedBeam no terminó la captura en 90 segundos.'
+    }
+    if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $capture)) {
+        throw 'RedBeam no produjo la captura del plano con el ejecutable instalado.'
+    }
+    Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'RedBeam/startup.log')
     Remove-Item -LiteralPath $updatedPdf
 
 } finally {

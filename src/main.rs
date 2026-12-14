@@ -48,6 +48,20 @@ fn main() -> eframe::Result<()> {
         }
         return Ok(());
     }
+    #[cfg(windows)]
+    let startup_log = {
+        use std::io::Write;
+        std::env::var_os("LOCALAPPDATA").and_then(|root| {
+            let dir = PathBuf::from(root).join("RedBeam");
+            std::fs::create_dir_all(&dir).ok()?;
+            let mut file = std::fs::File::create(dir.join("startup.log")).ok()?;
+            let backend = std::env::var("WGPU_BACKEND").unwrap_or_else(|_| "auto".into());
+            let _ = writeln!(file, "RedBeam {} | WGPU_BACKEND={backend}", env!("CARGO_PKG_VERSION"));
+            Some(file)
+        })
+    };
+    #[cfg(windows)]
+    let adapter_log = startup_log.as_ref().and_then(|f| f.try_clone().ok());
     let launch = parse_args();
     let viewport = egui::ViewportBuilder::default()
         .with_title("RedBeam — Visor y Cubicación de Planos PDF (Chile / Métrico)")
@@ -61,15 +75,34 @@ fn main() -> eframe::Result<()> {
         viewport,
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "RedBeam",
         options,
         Box::new(move |cc| {
+            #[cfg(windows)]
+            if let (Some(mut file), Some(state)) = (adapter_log, cc.wgpu_render_state.as_ref()) {
+                use std::io::Write;
+                let info = state.adapter.get_info();
+                let _ = writeln!(file, "{:?} | {} | {} {}", info.backend, info.name, info.driver, info.driver_info);
+            }
             let mut app = RedBimApp::new(cc, launch);
             if show_markups {
                 app.panels.markups_open = true;
             }
             Ok(Box::new(app))
         }),
-    )
+    );
+    #[cfg(windows)]
+    if let Err(error) = &result {
+        use std::io::Write;
+        if let Some(mut file) = startup_log {
+            let _ = writeln!(file, "Error: {error}");
+        }
+        rfd::MessageDialog::new()
+            .set_title("RedBeam")
+            .set_level(rfd::MessageLevel::Error)
+            .set_description(format!("RedBeam no pudo continuar.\n\n{error}"))
+            .show();
+    }
+    result
 }
