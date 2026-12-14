@@ -776,6 +776,7 @@ pub struct RedBimApp {
     pub toast: Option<(String, Instant)>,
     updates: UpdateCheck,
     pub screenshot_out: Option<PathBuf>,
+    screenshot_requires_document: bool,
     pub screenshot_frames_waited: u32,
     pub screenshot_requested: bool,
     pub screenshot_done: Arc<std::sync::atomic::AtomicBool>,
@@ -882,6 +883,7 @@ impl RedBimApp {
             toast: None,
             updates: UpdateCheck::default(),
             screenshot_out: launch.screenshot_out,
+            screenshot_requires_document: launch.demo || !launch.files.is_empty(),
             screenshot_frames_waited: 0,
             screenshot_requested: false,
             screenshot_done: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -1341,7 +1343,7 @@ impl eframe::App for RedBimApp {
         // Optional automated screenshot capture for visual verification (`--screenshot path.png`)
         if let Some(ref out_path) = self.screenshot_out {
             let ready = !busy
-                && self.tabs.get(self.active_tab).is_none_or(|t| {
+                && self.tabs.get(self.active_tab).map_or(!self.screenshot_requires_document, |t| {
                     self.base_textures
                         .contains_key(&(t.id, t.active_page_index()))
                 });
