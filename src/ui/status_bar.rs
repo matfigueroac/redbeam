@@ -17,6 +17,7 @@ pub fn draw_status_bar(
     theme: &RedBimTheme,
     actions: &mut Vec<UiAction>,
 ) {
+    let compact = ui.available_width() < 1070.;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
 
@@ -35,39 +36,44 @@ pub fn draw_status_bar(
             {
                 actions.push(UiAction::ToggleFocusMode);
             }
-            let split = tab.split_mode;
-            if icon_button(
-                ui,
-                22.0,
-                IconKind::SplitVertical,
-                split == SplitViewMode::Vertical,
-                true,
-                "Dividir vista verticalmente",
-                theme,
-            )
-            .clicked()
-            {
-                actions.push(UiAction::ToggleSplitVertical);
-            }
-            if icon_button(
-                ui,
-                22.0,
-                IconKind::SplitHorizontal,
-                split == SplitViewMode::Horizontal,
-                true,
-                "Dividir vista horizontalmente",
-                theme,
-            )
-            .clicked()
-            {
-                actions.push(UiAction::ToggleSplitHorizontal);
-            }
-            if split != SplitViewMode::None {
-                let sync_btn = ui
-                    .selectable_label(tab.sync_split_views, RichText::new("🔗 Sinc.").size(11.0))
-                    .on_hover_text("Sincronizar desplazamiento y zoom entre paneles divididos");
-                if sync_btn.clicked() {
-                    actions.push(UiAction::ToggleSyncSplitViews);
+            if !compact {
+                let split = tab.split_mode;
+                if icon_button(
+                    ui,
+                    22.0,
+                    IconKind::SplitVertical,
+                    split == SplitViewMode::Vertical,
+                    true,
+                    "Dividir vista verticalmente",
+                    theme,
+                )
+                .clicked()
+                {
+                    actions.push(UiAction::ToggleSplitVertical);
+                }
+                if icon_button(
+                    ui,
+                    22.0,
+                    IconKind::SplitHorizontal,
+                    split == SplitViewMode::Horizontal,
+                    true,
+                    "Dividir vista horizontalmente",
+                    theme,
+                )
+                .clicked()
+                {
+                    actions.push(UiAction::ToggleSplitHorizontal);
+                }
+                if split != SplitViewMode::None {
+                    let sync_btn = ui
+                        .selectable_label(
+                            tab.sync_split_views,
+                            RichText::new("🔗 Sinc.").size(11.0),
+                        )
+                        .on_hover_text("Sincronizar desplazamiento y zoom entre paneles divididos");
+                    if sync_btn.clicked() {
+                        actions.push(UiAction::ToggleSyncSplitViews);
+                    }
                 }
             }
             if icon_button(
@@ -108,48 +114,49 @@ pub fn draw_status_bar(
 
             ui.separator();
 
-            if icon_button(
-                ui,
-                22.0,
-                IconKind::Pan,
-                active_tool == ActiveTool::Pan,
-                true,
-                "Desplazar / Mano",
-                theme,
-            )
-            .clicked()
-            {
-                actions.push(UiAction::SetTool(ActiveTool::Pan));
-            }
-            if icon_button(
-                ui,
-                22.0,
-                IconKind::Select,
-                active_tool == ActiveTool::Select,
-                true,
-                "Seleccionar (V)",
-                theme,
-            )
-            .clicked()
-            {
-                actions.push(UiAction::SetTool(ActiveTool::Select));
-            }
-            if icon_button(
-                ui,
-                22.0,
-                IconKind::ZoomWindow,
-                active_tool == ActiveTool::ZoomWindow,
-                true,
-                "Zoom de ventana (Z)",
-                theme,
-            )
-            .clicked()
-            {
-                actions.push(UiAction::SetTool(ActiveTool::ZoomWindow));
-            }
+            if !compact {
+                if icon_button(
+                    ui,
+                    22.0,
+                    IconKind::Pan,
+                    active_tool == ActiveTool::Pan,
+                    true,
+                    "Desplazar / Mano",
+                    theme,
+                )
+                .clicked()
+                {
+                    actions.push(UiAction::SetTool(ActiveTool::Pan));
+                }
+                if icon_button(
+                    ui,
+                    22.0,
+                    IconKind::Select,
+                    active_tool == ActiveTool::Select,
+                    true,
+                    "Seleccionar (V)",
+                    theme,
+                )
+                .clicked()
+                {
+                    actions.push(UiAction::SetTool(ActiveTool::Select));
+                }
+                if icon_button(
+                    ui,
+                    22.0,
+                    IconKind::ZoomWindow,
+                    active_tool == ActiveTool::ZoomWindow,
+                    true,
+                    "Zoom de ventana (Z)",
+                    theme,
+                )
+                .clicked()
+                {
+                    actions.push(UiAction::SetTool(ActiveTool::ZoomWindow));
+                }
 
-            ui.separator();
-
+                ui.separator();
+            }
             // Page navigation (direct sheet jump + prev/next)
             let cur_page = tab.active_page_index();
             let total_pages = tab.pages.len();
@@ -214,7 +221,11 @@ pub fn draw_status_bar(
                 };
                 if ui
                     .add_sized(
-                        [(ui.available_width() - 398.).clamp(40., 220.), 22.],
+                        [
+                            (ui.available_width() - if compact { 335. } else { 425. })
+                                .clamp(40., 220.),
+                            22.,
+                        ],
                         egui::Button::new(RichText::new(lbl_text).size(12.0).color(lbl_color))
                             .truncate()
                             .fill(theme.control_bg)
@@ -266,7 +277,13 @@ pub fn draw_status_bar(
                     } else {
                         theme.accent_amber
                     };
-                    let scale_caption = if scale_set {
+                    let scale_caption = if compact {
+                        if scale_set {
+                            scale_text
+                        } else {
+                            "Calibrar".to_string()
+                        }
+                    } else if scale_set {
                         format!("Escala: {scale_text}")
                     } else {
                         "⚠ Sin escala · Calibrar".to_string()
@@ -300,6 +317,52 @@ pub fn draw_status_bar(
 
                 ui.separator();
 
+                if compact {
+                    let mut changed = false;
+                    ui.menu_button("Más", |ui| {
+                        if ui.button("Dividir verticalmente").clicked() {
+                            actions.push(UiAction::ToggleSplitVertical);
+                            ui.close();
+                        }
+                        if ui.button("Dividir horizontalmente").clicked() {
+                            actions.push(UiAction::ToggleSplitHorizontal);
+                            ui.close();
+                        }
+                        if tab.split_mode != SplitViewMode::None
+                            && ui
+                                .selectable_label(tab.sync_split_views, "Sincronizar vistas")
+                                .clicked()
+                        {
+                            actions.push(UiAction::ToggleSyncSplitViews);
+                            ui.close();
+                        }
+                        ui.separator();
+                        for (name, tool) in [
+                            ("Mano", ActiveTool::Pan),
+                            ("Seleccionar", ActiveTool::Select),
+                            ("Zoom de ventana", ActiveTool::ZoomWindow),
+                        ] {
+                            if ui.selectable_label(active_tool == tool, name).clicked() {
+                                actions.push(UiAction::SetTool(tool));
+                                ui.close();
+                            }
+                        }
+                        ui.separator();
+                        for (name, enabled) in [
+                            ("Reutilizar herramienta", &mut settings.reuse_tool),
+                            ("Atenuar plano", &mut settings.dimmer_enabled),
+                            ("Ajustar a grilla", &mut settings.snap.snap_to_grid),
+                            ("Ajustar a marcas", &mut settings.snap.snap_to_markup),
+                            ("Ajustar al PDF", &mut settings.snap.snap_to_content),
+                        ] {
+                            changed |= ui.checkbox(enabled, name).changed();
+                        }
+                    });
+                    if changed {
+                        settings.save();
+                    }
+                    return;
+                }
                 if icon_button(
                     ui,
                     22.0,

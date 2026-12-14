@@ -304,7 +304,11 @@ fn evaluate_column_cell_inner(
                 _ => *default_value,
             };
             EvaluatedCell {
-                display: if checked { "✓".to_string() } else { String::new() },
+                display: if checked {
+                    "✓".to_string()
+                } else {
+                    String::new()
+                },
                 numeric: Some(if checked { 1.0 } else { 0.0 }),
                 error: None,
             }
@@ -335,7 +339,10 @@ fn evaluate_column_cell_inner(
 
             match eval_formula_expression(expression, &vars) {
                 Ok(v) if v.is_finite() => EvaluatedCell {
-                    display: if v.abs() < 1e-12 && markup.unit_cost.is_none() && !markup.is_measurement() {
+                    display: if v.abs() < 1e-12
+                        && markup.unit_cost.is_none()
+                        && !markup.is_measurement()
+                    {
                         "—".to_string()
                     } else {
                         format_custom_number(v, *decimals, prefix, suffix)
@@ -748,7 +755,11 @@ fn eval_builtin_fn(name: &str, args: &[f64]) -> Result<f64, String> {
             if args.len() < 3 {
                 return Err("if(cond, a, b) requiere 3 argumentos".to_string());
             }
-            Ok(if args[0].abs() > 1e-9 { args[1] } else { args[2] })
+            Ok(if args[0].abs() > 1e-9 {
+                args[1]
+            } else {
+                args[2]
+            })
         }
         other => Err(format!("Función desconocida: {other}")),
     }

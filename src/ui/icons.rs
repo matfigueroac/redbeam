@@ -135,12 +135,12 @@ pub fn icon_button(
     let enabled = enabled && ui.is_enabled();
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, active, tooltip));
     if ui.is_rect_visible(rect) {
-        let hover_t = ui
-            .ctx()
-            .animate_bool_with_time(resp.id.with("hov"), resp.hovered() && enabled, 0.11);
-        let active_t = ui
-            .ctx()
-            .animate_bool_with_time(resp.id.with("act"), active && enabled, 0.13);
+        let hover_t =
+            ui.ctx()
+                .animate_bool_with_time(resp.id.with("hov"), resp.hovered() && enabled, 0.11);
+        let active_t =
+            ui.ctx()
+                .animate_bool_with_time(resp.id.with("act"), active && enabled, 0.13);
         let pressed = resp.is_pointer_button_down_on() && enabled;
 
         let blend = |a: Color32, b: Color32, t: f32| -> Color32 {
@@ -170,10 +170,7 @@ pub fn icon_button(
         } else if resp.has_focus() {
             Stroke::new(2.0, theme.text_primary)
         } else if active_t > 0.05 {
-            Stroke::new(
-                1.1,
-                theme.accent_red.gamma_multiply(0.35 + 0.65 * active_t),
-            )
+            Stroke::new(1.1, theme.accent_red.gamma_multiply(0.35 + 0.65 * active_t))
         } else if hover_t > 0.05 {
             Stroke::new(1.0, theme.border_strong.gamma_multiply(hover_t * 0.85))
         } else {
@@ -237,7 +234,13 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
 
     match kind {
         IconKind::NewDoc => {
-            let pts = vec![p(0.2, 0.1), p(0.65, 0.1), p(0.85, 0.3), p(0.85, 0.9), p(0.2, 0.9)];
+            let pts = vec![
+                p(0.2, 0.1),
+                p(0.65, 0.1),
+                p(0.85, 0.3),
+                p(0.85, 0.9),
+                p(0.2, 0.9),
+            ];
             painter.add(egui::Shape::closed_line(pts, st));
             painter.line_segment([p(0.5, 0.45), p(0.5, 0.72)], st_acc);
             painter.line_segment([p(0.37, 0.58), p(0.63, 0.58)], st_acc);
@@ -254,7 +257,13 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             painter.add(egui::Shape::closed_line(pts, st));
         }
         IconKind::SaveFile => {
-            let pts = vec![p(0.15, 0.12), p(0.75, 0.12), p(0.88, 0.25), p(0.88, 0.88), p(0.15, 0.88)];
+            let pts = vec![
+                p(0.15, 0.12),
+                p(0.75, 0.12),
+                p(0.88, 0.25),
+                p(0.88, 0.88),
+                p(0.15, 0.88),
+            ];
             painter.add(egui::Shape::closed_line(pts, st));
             painter.rect_stroke(
                 Rect::from_min_max(p(0.3, 0.14), p(0.66, 0.38)),
@@ -292,13 +301,25 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             painter.line_segment([p(0.45, 0.16), p(0.45, 0.84)], st_thin);
         }
         IconKind::Undo => {
-            let pts = vec![p(0.2, 0.42), p(0.6, 0.42), p(0.8, 0.55), p(0.8, 0.75), p(0.5, 0.8)];
+            let pts = vec![
+                p(0.2, 0.42),
+                p(0.6, 0.42),
+                p(0.8, 0.55),
+                p(0.8, 0.75),
+                p(0.5, 0.8),
+            ];
             painter.add(egui::Shape::line(pts, st));
             painter.line_segment([p(0.36, 0.25), p(0.18, 0.42)], st);
             painter.line_segment([p(0.36, 0.59), p(0.18, 0.42)], st);
         }
         IconKind::Redo => {
-            let pts = vec![p(0.8, 0.42), p(0.4, 0.42), p(0.2, 0.55), p(0.2, 0.75), p(0.5, 0.8)];
+            let pts = vec![
+                p(0.8, 0.42),
+                p(0.4, 0.42),
+                p(0.2, 0.55),
+                p(0.2, 0.75),
+                p(0.5, 0.8),
+            ];
             painter.add(egui::Shape::line(pts, st));
             painter.line_segment([p(0.64, 0.25), p(0.82, 0.42)], st);
             painter.line_segment([p(0.64, 0.59), p(0.82, 0.42)], st);
@@ -313,7 +334,10 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
         IconKind::Pan => {
             for dx in [-0.18, -0.05, 0.08, 0.21] {
                 painter.line_segment(
-                    [Pos2::new(c.x + w * dx, r.top() + h * 0.20), Pos2::new(c.x + w * dx, r.top() + h * 0.55)],
+                    [
+                        Pos2::new(c.x + w * dx, r.top() + h * 0.20),
+                        Pos2::new(c.x + w * dx, r.top() + h * 0.55),
+                    ],
                     st,
                 );
             }
@@ -329,8 +353,17 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             painter.line_segment([p(0.62, 0.62), p(0.88, 0.88)], Stroke::new(2.0, fg));
         }
         IconKind::FitPage => {
-            painter.rect_stroke(r.shrink(2.0), CornerRadius::same(2), st_thin, egui::StrokeKind::Inside);
-            painter.rect_filled(r.shrink(5.0), CornerRadius::same(1), fg.gamma_multiply(0.35));
+            painter.rect_stroke(
+                r.shrink(2.0),
+                CornerRadius::same(2),
+                st_thin,
+                egui::StrokeKind::Inside,
+            );
+            painter.rect_filled(
+                r.shrink(5.0),
+                CornerRadius::same(1),
+                fg.gamma_multiply(0.35),
+            );
         }
         IconKind::FitWidth => {
             painter.line_segment([p(0.12, 0.5), p(0.88, 0.5)], st);
@@ -340,7 +373,13 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             painter.line_segment([p(0.75, 0.66), p(0.88, 0.5)], st);
         }
         IconKind::Note => {
-            let pts = vec![p(0.16, 0.16), p(0.84, 0.16), p(0.84, 0.68), p(0.64, 0.86), p(0.16, 0.86)];
+            let pts = vec![
+                p(0.16, 0.16),
+                p(0.84, 0.16),
+                p(0.84, 0.68),
+                p(0.64, 0.86),
+                p(0.16, 0.86),
+            ];
             painter.add(egui::Shape::closed_line(pts, st));
             painter.line_segment([p(0.64, 0.68), p(0.84, 0.68)], st_thin);
             painter.line_segment([p(0.64, 0.68), p(0.64, 0.86)], st_thin);
@@ -367,7 +406,10 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
                 st,
                 egui::StrokeKind::Inside,
             );
-            painter.add(egui::Shape::line(vec![p(0.42, 0.36), p(0.28, 0.55), p(0.12, 0.84)], st));
+            painter.add(egui::Shape::line(
+                vec![p(0.42, 0.36), p(0.28, 0.55), p(0.12, 0.84)],
+                st,
+            ));
             painter.line_segment([p(0.12, 0.84), p(0.27, 0.78)], st);
             painter.line_segment([p(0.12, 0.84), p(0.14, 0.68)], st);
         }
@@ -385,7 +427,10 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             for &(fx, fy, fr) in &[(0.32, 0.38, 0.16), (0.50, 0.30, 0.18), (0.68, 0.40, 0.15)] {
                 painter.circle_stroke(p(fx, fy), w * fr, st_thin);
             }
-            painter.add(egui::Shape::line(vec![p(0.52, 0.52), p(0.52, 0.76), p(0.65, 0.76)], st));
+            painter.add(egui::Shape::line(
+                vec![p(0.52, 0.52), p(0.52, 0.76), p(0.65, 0.76)],
+                st,
+            ));
             painter.rect_stroke(
                 Rect::from_min_max(p(0.65, 0.62), p(0.92, 0.88)),
                 CornerRadius::same(1),
@@ -409,7 +454,10 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             let pts: Vec<Pos2> = (0..=10)
                 .map(|i| {
                     let t = std::f32::consts::PI * (i as f32 / 10.0);
-                    Pos2::new(c.x - w * 0.34 * t.cos(), r.bottom() - h * 0.25 - h * 0.45 * t.sin())
+                    Pos2::new(
+                        c.x - w * 0.34 * t.cos(),
+                        r.bottom() - h * 0.25 - h * 0.45 * t.sin(),
+                    )
                 })
                 .collect();
             painter.add(egui::Shape::line(pts, st));
@@ -426,7 +474,13 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             painter.circle_stroke(c, w * 0.34, st);
         }
         IconKind::Polygon => {
-            let pts = vec![p(0.5, 0.14), p(0.88, 0.42), p(0.74, 0.86), p(0.26, 0.86), p(0.12, 0.42)];
+            let pts = vec![
+                p(0.5, 0.14),
+                p(0.88, 0.42),
+                p(0.74, 0.86),
+                p(0.26, 0.86),
+                p(0.12, 0.42),
+            ];
             painter.add(egui::Shape::closed_line(pts, st));
         }
         IconKind::Ink => {
@@ -434,7 +488,10 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             painter.add(egui::Shape::line(pts, Stroke::new(1.8, fg)));
         }
         IconKind::Highlight => {
-            painter.line_segment([p(0.18, 0.65), p(0.82, 0.35)], Stroke::new(5.5, Color32::from_rgba_unmultiplied(253, 224, 71, 200)));
+            painter.line_segment(
+                [p(0.18, 0.65), p(0.82, 0.35)],
+                Stroke::new(5.5, Color32::from_rgba_unmultiplied(253, 224, 71, 200)),
+            );
         }
         IconKind::Stamp => {
             painter.rect_stroke(
@@ -446,16 +503,34 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             painter.line_segment([p(0.24, 0.52), p(0.76, 0.52)], st_acc);
         }
         IconKind::Image => {
-            painter.rect_stroke(r.shrink(2.0), CornerRadius::same(1), st, egui::StrokeKind::Inside);
-            painter.add(egui::Shape::line(vec![p(0.2, 0.75), p(0.45, 0.46), p(0.62, 0.62), p(0.8, 0.4)], st_thin));
+            painter.rect_stroke(
+                r.shrink(2.0),
+                CornerRadius::same(1),
+                st,
+                egui::StrokeKind::Inside,
+            );
+            painter.add(egui::Shape::line(
+                vec![p(0.2, 0.75), p(0.45, 0.46), p(0.62, 0.62), p(0.8, 0.4)],
+                st_thin,
+            ));
             painter.circle_filled(p(0.34, 0.34), 2.0, fg);
         }
         IconKind::Snapshot => {
-            painter.rect_stroke(r.shrink(2.5), CornerRadius::same(2), st, egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                r.shrink(2.5),
+                CornerRadius::same(2),
+                st,
+                egui::StrokeKind::Inside,
+            );
             painter.circle_stroke(c, w * 0.16, st_acc);
         }
         IconKind::Legend => {
-            painter.rect_stroke(r.shrink(2.0), CornerRadius::same(1), st, egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                r.shrink(2.0),
+                CornerRadius::same(1),
+                st,
+                egui::StrokeKind::Inside,
+            );
             painter.line_segment([p(0.22, 0.36), p(0.78, 0.36)], st_acc);
             painter.line_segment([p(0.22, 0.56), p(0.78, 0.56)], st_thin);
             painter.line_segment([p(0.22, 0.74), p(0.64, 0.74)], st_thin);
@@ -492,11 +567,23 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             let front = Rect::from_min_max(p(0.14, 0.36), p(0.68, 0.86));
             painter.rect_filled(front, CornerRadius::ZERO, accent.gamma_multiply(0.22));
             painter.rect_stroke(front, CornerRadius::ZERO, st_acc, egui::StrokeKind::Inside);
-            painter.add(egui::Shape::line(vec![p(0.14, 0.36), p(0.36, 0.16), p(0.88, 0.16), p(0.88, 0.66), p(0.68, 0.86)], st));
+            painter.add(egui::Shape::line(
+                vec![
+                    p(0.14, 0.36),
+                    p(0.36, 0.16),
+                    p(0.88, 0.16),
+                    p(0.88, 0.66),
+                    p(0.68, 0.86),
+                ],
+                st,
+            ));
             painter.line_segment([p(0.68, 0.36), p(0.88, 0.16)], st);
         }
         IconKind::MeasureAngle => {
-            painter.add(egui::Shape::line(vec![p(0.82, 0.24), p(0.18, 0.76), p(0.86, 0.76)], st_acc));
+            painter.add(egui::Shape::line(
+                vec![p(0.82, 0.24), p(0.18, 0.76), p(0.86, 0.76)],
+                st_acc,
+            ));
             painter.circle_stroke(p(0.32, 0.68), w * 0.14, st_thin);
         }
         IconKind::MeasureRadius => {
@@ -509,18 +596,41 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             painter.line_segment([p(0.22, 0.78), p(0.78, 0.22)], st);
         }
         IconKind::MeasureCount => {
-            painter.add(egui::Shape::line(vec![p(0.18, 0.56), p(0.40, 0.78), p(0.84, 0.24)], Stroke::new(2.0, accent)));
+            painter.add(egui::Shape::line(
+                vec![p(0.18, 0.56), p(0.40, 0.78), p(0.84, 0.24)],
+                Stroke::new(2.0, accent),
+            ));
         }
         IconKind::Cutout => {
-            painter.rect_stroke(r.shrink(2.0), CornerRadius::ZERO, st, egui::StrokeKind::Inside);
-            painter.rect_stroke(r.shrink(5.5), CornerRadius::ZERO, st_acc, egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                r.shrink(2.0),
+                CornerRadius::ZERO,
+                st,
+                egui::StrokeKind::Inside,
+            );
+            painter.rect_stroke(
+                r.shrink(5.5),
+                CornerRadius::ZERO,
+                st_acc,
+                egui::StrokeKind::Inside,
+            );
         }
         IconKind::SketchScale => {
-            painter.rect_stroke(r.shrink(2.5), CornerRadius::ZERO, st_acc, egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                r.shrink(2.5),
+                CornerRadius::ZERO,
+                st_acc,
+                egui::StrokeKind::Inside,
+            );
             painter.line_segment([p(0.2, 0.2), p(0.8, 0.2)], st);
         }
         IconKind::Viewport => {
-            painter.rect_stroke(r.shrink(2.0), CornerRadius::same(2), st_acc, egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                r.shrink(2.0),
+                CornerRadius::same(2),
+                st_acc,
+                egui::StrokeKind::Inside,
+            );
             painter.line_segment([p(0.15, 0.5), p(0.85, 0.5)], st_thin);
             painter.line_segment([p(0.5, 0.15), p(0.5, 0.85)], st_thin);
         }
@@ -561,7 +671,13 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             }
         }
         IconKind::Bookmarks => {
-            let pts = vec![p(0.24, 0.14), p(0.76, 0.14), p(0.76, 0.86), p(0.50, 0.66), p(0.24, 0.86)];
+            let pts = vec![
+                p(0.24, 0.14),
+                p(0.76, 0.14),
+                p(0.76, 0.86),
+                p(0.50, 0.66),
+                p(0.24, 0.86),
+            ];
             painter.add(egui::Shape::closed_line(pts, st));
         }
         IconKind::Duplicate => {
@@ -569,17 +685,28 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             painter.line_segment([p(0.15, 0.15), p(0.15, 0.59)], st);
             painter.rect_stroke(
                 Rect::from_min_max(p(0.36, 0.35), p(0.86, 0.86)),
-                CornerRadius::same(2), st, egui::StrokeKind::Inside,
+                CornerRadius::same(2),
+                st,
+                egui::StrokeKind::Inside,
             );
         }
         IconKind::Lock => {
             painter.add(egui::Shape::line(
-                vec![p(0.31, 0.47), p(0.31, 0.29), p(0.39, 0.17), p(0.61, 0.17), p(0.69, 0.29), p(0.69, 0.47)],
+                vec![
+                    p(0.31, 0.47),
+                    p(0.31, 0.29),
+                    p(0.39, 0.17),
+                    p(0.61, 0.17),
+                    p(0.69, 0.29),
+                    p(0.69, 0.47),
+                ],
                 st,
             ));
             painter.rect_stroke(
                 Rect::from_min_max(p(0.22, 0.47), p(0.78, 0.86)),
-                CornerRadius::same(2), st, egui::StrokeKind::Inside,
+                CornerRadius::same(2),
+                st,
+                egui::StrokeKind::Inside,
             );
         }
         IconKind::Trash => {
@@ -621,11 +748,21 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
             }
         }
         IconKind::SplitVertical => {
-            painter.rect_stroke(r.shrink(2.0), CornerRadius::same(1), st, egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                r.shrink(2.0),
+                CornerRadius::same(1),
+                st,
+                egui::StrokeKind::Inside,
+            );
             painter.line_segment([p(0.5, 0.15), p(0.5, 0.85)], st_acc);
         }
         IconKind::SplitHorizontal => {
-            painter.rect_stroke(r.shrink(2.0), CornerRadius::same(1), st, egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                r.shrink(2.0),
+                CornerRadius::same(1),
+                st,
+                egui::StrokeKind::Inside,
+            );
             painter.line_segment([p(0.15, 0.5), p(0.85, 0.5)], st_acc);
         }
         IconKind::SnapContent => {
@@ -662,12 +799,24 @@ pub fn paint_icon(painter: &Painter, r: Rect, kind: IconKind, fg: Color32, accen
         IconKind::Hyperlink => {
             let left = Rect::from_min_max(p(0.14, 0.34), p(0.56, 0.66));
             let right = Rect::from_min_max(p(0.44, 0.34), p(0.86, 0.66));
-            painter.rect_stroke(left, CornerRadius::same(5), st_acc, egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                left,
+                CornerRadius::same(5),
+                st_acc,
+                egui::StrokeKind::Inside,
+            );
             painter.rect_stroke(right, CornerRadius::same(5), st, egui::StrokeKind::Inside);
             painter.line_segment([p(0.38, 0.50), p(0.62, 0.50)], st_acc);
         }
         IconKind::Space => {
-            let pts = vec![p(0.16, 0.22), p(0.84, 0.22), p(0.84, 0.78), p(0.46, 0.78), p(0.46, 0.54), p(0.16, 0.54)];
+            let pts = vec![
+                p(0.16, 0.22),
+                p(0.84, 0.22),
+                p(0.84, 0.78),
+                p(0.46, 0.78),
+                p(0.46, 0.54),
+                p(0.16, 0.54),
+            ];
             painter.add(egui::Shape::closed_line(pts, st_acc));
             painter.rect_filled(
                 Rect::from_min_max(p(0.24, 0.30), p(0.76, 0.48)),

@@ -107,8 +107,10 @@ impl<'a> PdfDraw<'a> {
 
     fn text(&mut self, font: &str, size: f64, x: f64, y_top: f64, s: &str) {
         self.ops.push(Operation::new("BT", vec![]));
-        self.ops
-            .push(Operation::new("Tf", vec![Object::Name(font.as_bytes().to_vec()), size.into()]));
+        self.ops.push(Operation::new(
+            "Tf",
+            vec![Object::Name(font.as_bytes().to_vec()), size.into()],
+        ));
         self.ops
             .push(Operation::new("Td", vec![x.into(), self.y(y_top).into()]));
         self.ops.push(Operation::new("Tj", vec![pdf_text(s)]));
@@ -276,7 +278,14 @@ pub fn generate_demo_chile_pdf() -> Vec<u8> {
     out
 }
 
-fn draw_title_block(d: &mut PdfDraw<'_>, w_pt: f64, h_pt: f64, code: &str, title: &str, scale_label: &str) {
+fn draw_title_block(
+    d: &mut PdfDraw<'_>,
+    w_pt: f64,
+    h_pt: f64,
+    code: &str,
+    title: &str,
+    scale_label: &str,
+) {
     let m = 15.0 * PT_PER_MM;
     let frame_w = w_pt - 2.0 * m;
     let frame_h = h_pt - 2.0 * m;
@@ -309,26 +318,86 @@ fn draw_title_block(d: &mut PdfDraw<'_>, w_pt: f64, h_pt: f64, code: &str, title
     d.line(last_col_x, tb_y + tb_h * 0.5, w_pt - m, tb_y + tb_h * 0.5);
 
     d.fill_color(0.08, 0.10, 0.14);
-    d.text("F2", 10.0, m + 14.0, tb_y + 18.0, "PROYECTO DEMO CHILE - CUBIERTA FV");
-    d.text("F1", 8.5, m + 14.0, tb_y + 34.0, "Ubicación: Buin / Región Metropolitana, Chile");
-    d.text("F1", 8.5, m + 14.0, tb_y + 49.0, "Normativa: NCh / SEC RIC N° 18 - Sistema Métrico SI");
-    d.text("F1", 8.5, m + 14.0, tb_y + 64.0, "Coordenadas: WGS84 -33.87324 / -70.74076");
+    d.text(
+        "F2",
+        10.0,
+        m + 14.0,
+        tb_y + 18.0,
+        "PROYECTO DEMO CHILE - CUBIERTA FV",
+    );
+    d.text(
+        "F1",
+        8.5,
+        m + 14.0,
+        tb_y + 34.0,
+        "Ubicación: Buin / Región Metropolitana, Chile",
+    );
+    d.text(
+        "F1",
+        8.5,
+        m + 14.0,
+        tb_y + 49.0,
+        "Normativa: NCh / SEC RIC N° 18 - Sistema Métrico SI",
+    );
+    d.text(
+        "F1",
+        8.5,
+        m + 14.0,
+        tb_y + 64.0,
+        "Coordenadas: WGS84 -33.87324 / -70.74076",
+    );
 
     let c1 = m + frame_w * 0.22 + 12.0;
     d.text("F2", 9.5, c1, tb_y + 18.0, "NOTAS GENERALES DE OBRA");
-    d.text("F1", 8.0, c1, tb_y + 34.0, "1. Cotas expresadas en metros (m), salvo indicación contraria.");
-    d.text("F1", 8.0, c1, tb_y + 48.0, "2. Verificar dimensiones y niveles en terreno antes de fabricar.");
-    d.text("F1", 8.0, c1, tb_y + 62.0, "3. Todas las fijaciones a estructura deberán contar con sello estanco.");
+    d.text(
+        "F1",
+        8.0,
+        c1,
+        tb_y + 34.0,
+        "1. Cotas expresadas en metros (m), salvo indicación contraria.",
+    );
+    d.text(
+        "F1",
+        8.0,
+        c1,
+        tb_y + 48.0,
+        "2. Verificar dimensiones y niveles en terreno antes de fabricar.",
+    );
+    d.text(
+        "F1",
+        8.0,
+        c1,
+        tb_y + 62.0,
+        "3. Todas las fijaciones a estructura deberán contar con sello estanco.",
+    );
 
     let c2 = m + frame_w * 0.45 + 12.0;
     d.text("F2", 9.5, c2, tb_y + 18.0, "CUADRO DE REVISIONES");
-    d.text("F1", 8.0, c2, tb_y + 34.0, "REV A  |  Emisión para revisión interna  |  2026-10-12");
-    d.text("F1", 8.0, c2, tb_y + 48.0, "REV 0  |  Emisión coordinación BIM       |  2026-11-20");
+    d.text(
+        "F1",
+        8.0,
+        c2,
+        tb_y + 34.0,
+        "REV A  |  Emisión para revisión interna  |  2026-10-12",
+    );
+    d.text(
+        "F1",
+        8.0,
+        c2,
+        tb_y + 48.0,
+        "REV 0  |  Emisión coordinación BIM       |  2026-11-20",
+    );
 
     let c3 = m + frame_w * 0.68 + 12.0;
     d.text("F2", 9.5, c3, tb_y + 18.0, "PLANO");
     d.text("F2", 11.5, c3, tb_y + 38.0, title);
-    d.text("F1", 8.5, c3, tb_y + 58.0, "Especialidad: Arquitectura / Energía Solar");
+    d.text(
+        "F1",
+        8.5,
+        c3,
+        tb_y + 58.0,
+        "Especialidad: Arquitectura / Energía Solar",
+    );
 
     let c4 = last_col_x + 12.0;
     d.text("F1", 8.0, c4, tb_y + 16.0, "LÁMINA");
@@ -357,8 +426,20 @@ fn build_page1_pv(w_pt: f64, h_pt: f64) -> Vec<Operation> {
 
     let m = 22.0 * PT_PER_MM;
     d.fill_color(0.08, 0.10, 0.14);
-    d.text("F2", 18.0, m + 10.0, m + 28.0, "PLANTA GENERAL - CUBIERTA FOTOVOLTAICA");
-    d.text("F1", 10.0, m + 10.0, m + 46.0, "ESCALA 1:100  |  UNIDADES: METROS (m)");
+    d.text(
+        "F2",
+        18.0,
+        m + 10.0,
+        m + 28.0,
+        "PLANTA GENERAL - CUBIERTA FOTOVOLTAICA",
+    );
+    d.text(
+        "F1",
+        10.0,
+        m + 10.0,
+        m + 46.0,
+        "ESCALA 1:100  |  UNIDADES: METROS (m)",
+    );
 
     // Building roof outline at exact 1:100 scale:
     // Top width: 59.50 m, right side: 24.00 m, left side: 15.50 m then stepped notch:
@@ -444,14 +525,29 @@ fn build_page1_pv(w_pt: f64, h_pt: f64) -> Vec<Operation> {
     // Right dimension: 24.00 m
     let dim_right = ox + 59.50 * s + 18.0;
     d.line(ox + 59.50 * s, oy, dim_right + 4.0, oy);
-    d.line(ox + 59.50 * s, oy + 24.00 * s, dim_right + 4.0, oy + 24.00 * s);
+    d.line(
+        ox + 59.50 * s,
+        oy + 24.00 * s,
+        dim_right + 4.0,
+        oy + 24.00 * s,
+    );
     d.line(dim_right, oy, dim_right, oy + 24.00 * s);
     d.text("F2", 9.0, dim_right + 6.0, oy + 12.0 * s, "24.00 m");
 
     // Bottom main span: 47.20 m
     let dim_bot = oy + 24.00 * s + 16.0;
-    d.line(ox + 12.30 * s, oy + 24.00 * s, ox + 12.30 * s, dim_bot + 4.0);
-    d.line(ox + 59.50 * s, oy + 24.00 * s, ox + 59.50 * s, dim_bot + 4.0);
+    d.line(
+        ox + 12.30 * s,
+        oy + 24.00 * s,
+        ox + 12.30 * s,
+        dim_bot + 4.0,
+    );
+    d.line(
+        ox + 59.50 * s,
+        oy + 24.00 * s,
+        ox + 59.50 * s,
+        dim_bot + 4.0,
+    );
     d.line(ox + 12.30 * s, dim_bot, ox + 59.50 * s, dim_bot);
     d.text("F2", 9.0, ox + 34.0 * s, dim_bot + 12.0, "47.20 m");
 
@@ -476,22 +572,64 @@ fn build_page1_pv(w_pt: f64, h_pt: f64) -> Vec<Operation> {
     d.fill_color(0.08, 0.10, 0.14);
     d.text("F2", 11.0, px + 14.0, m + 34.0, "CUBIERTA FOTOVOLTAICA");
     d.text("F1", 9.0, px + 14.0, m + 56.0, "120 módulos de 595 Wp");
-    d.text("F1", 9.0, px + 14.0, m + 74.0, "Potencia FV instalada: 71,40 kWp");
-    d.text("F1", 9.0, px + 14.0, m + 92.0, "Superficie bruta cubierta: 1.348,25 m²");
-    d.text("F1", 9.0, px + 14.0, m + 110.0, "Pendiente faldones F1 / F2: 10° (17,6%)");
-    d.text("F1", 9.0, px + 14.0, m + 128.0, "Cotas y cubicaciones en sistema métrico");
+    d.text(
+        "F1",
+        9.0,
+        px + 14.0,
+        m + 74.0,
+        "Potencia FV instalada: 71,40 kWp",
+    );
+    d.text(
+        "F1",
+        9.0,
+        px + 14.0,
+        m + 92.0,
+        "Superficie bruta cubierta: 1.348,25 m²",
+    );
+    d.text(
+        "F1",
+        9.0,
+        px + 14.0,
+        m + 110.0,
+        "Pendiente faldones F1 / F2: 10° (17,6%)",
+    );
+    d.text(
+        "F1",
+        9.0,
+        px + 14.0,
+        m + 128.0,
+        "Cotas y cubicaciones en sistema métrico",
+    );
 
     d.rect_stroke(px, m + 190.0, pw, 190.0);
     d.text("F2", 11.0, px + 14.0, m + 214.0, "SIMBOLOGÍA");
     d.stroke_color(0.16, 0.42, 0.72);
     d.rect_stroke(px + 14.0, m + 232.0, 26.0, 14.0);
     d.fill_color(0.08, 0.10, 0.14);
-    d.text("F1", 9.0, px + 50.0, m + 243.0, "Módulo fotovoltaico 595 Wp");
+    d.text(
+        "F1",
+        9.0,
+        px + 50.0,
+        m + 243.0,
+        "Módulo fotovoltaico 595 Wp",
+    );
     d.stroke_color(0.10, 0.12, 0.16);
     d.line_width(1.5);
     d.line(px + 14.0, m + 268.0, px + 40.0, m + 268.0);
-    d.text("F1", 9.0, px + 50.0, m + 272.0, "Contorno de cubierta / alero");
-    d.text("F1", 9.0, px + 14.0, m + 305.0, "Norte de cuadrícula: Huso 19S");
+    d.text(
+        "F1",
+        9.0,
+        px + 50.0,
+        m + 272.0,
+        "Contorno de cubierta / alero",
+    );
+    d.text(
+        "F1",
+        9.0,
+        px + 14.0,
+        m + 305.0,
+        "Norte de cuadrícula: Huso 19S",
+    );
 
     // North arrow symbol
     let nx = px + 60.0;
@@ -520,8 +658,20 @@ fn build_page2_arq(w_pt: f64, h_pt: f64) -> Vec<Operation> {
 
     let m = 22.0 * PT_PER_MM;
     d.fill_color(0.08, 0.10, 0.14);
-    d.text("F2", 18.0, m + 10.0, m + 28.0, "PLANTA ARQUITECTURA - SALA ELÉCTRICA E INVERSORES");
-    d.text("F1", 10.0, m + 10.0, m + 46.0, "ESCALA PRINCIPAL 1:50  |  DETALLE A EN VIEWPORT 1:20");
+    d.text(
+        "F2",
+        18.0,
+        m + 10.0,
+        m + 28.0,
+        "PLANTA ARQUITECTURA - SALA ELÉCTRICA E INVERSORES",
+    );
+    d.text(
+        "F1",
+        10.0,
+        m + 10.0,
+        m + 46.0,
+        "ESCALA PRINCIPAL 1:50  |  DETALLE A EN VIEWPORT 1:20",
+    );
 
     // 1:50 scale -> 1 m = 20 mm = 20 * PT_PER_MM
     let s50 = 20.0 * PT_PER_MM;
@@ -557,9 +707,27 @@ fn build_page2_arq(w_pt: f64, h_pt: f64) -> Vec<Operation> {
     }
 
     d.fill_color(0.08, 0.10, 0.14);
-    d.text("F2", 11.0, ox + 1.5 * s50, oy + 5.0 * s50, "SALA ELÉCTRICA (6.00 × 10.00 m)");
-    d.text("F2", 11.0, ox + 7.2 * s50, oy + 5.0 * s50, "BODEGA INVERSORES (60.00 m²)");
-    d.text("F2", 11.0, ox + 13.5 * s50, oy + 5.0 * s50, "OFICINA TÉCNICA");
+    d.text(
+        "F2",
+        11.0,
+        ox + 1.5 * s50,
+        oy + 5.0 * s50,
+        "SALA ELÉCTRICA (6.00 × 10.00 m)",
+    );
+    d.text(
+        "F2",
+        11.0,
+        ox + 7.2 * s50,
+        oy + 5.0 * s50,
+        "BODEGA INVERSORES (60.00 m²)",
+    );
+    d.text(
+        "F2",
+        11.0,
+        ox + 13.5 * s50,
+        oy + 5.0 * s50,
+        "OFICINA TÉCNICA",
+    );
 
     // Detail Viewport box on right side at 1:20 (1 m = 50 mm)
     let dx = 480.0 * PT_PER_MM;
@@ -569,14 +737,26 @@ fn build_page2_arq(w_pt: f64, h_pt: f64) -> Vec<Operation> {
     d.line_width(1.2);
     d.rect_stroke(dx, dy, 260.0 * PT_PER_MM, 260.0 * PT_PER_MM);
     d.fill_color(0.15, 0.35, 0.70);
-    d.text("F2", 11.0, dx + 12.0, dy + 22.0, "DETALLE A - FUNDACIÓN CORRIDA (ESCALA 1:20)");
+    d.text(
+        "F2",
+        11.0,
+        dx + 12.0,
+        dy + 22.0,
+        "DETALLE A - FUNDACIÓN CORRIDA (ESCALA 1:20)",
+    );
     d.stroke_color(0.12, 0.14, 0.18);
     d.line_width(1.6);
     // 2.00m x 0.80m footing at 1:20
     d.rect_stroke(dx + 60.0, dy + 140.0, 2.0 * s20, 0.8 * s20);
     d.rect_stroke(dx + 60.0 + 0.7 * s20, dy + 60.0, 0.6 * s20, 80.0);
     d.fill_color(0.1, 0.1, 0.1);
-    d.text("F1", 9.0, dx + 60.0, dy + 140.0 + 0.8 * s20 + 20.0, "Zapata 2.00 m × 0.80 m (escala 1:20)");
+    d.text(
+        "F1",
+        9.0,
+        dx + 60.0,
+        dy + 140.0 + 0.8 * s20 + 20.0,
+        "Zapata 2.00 m × 0.80 m (escala 1:20)",
+    );
 
     ops
 }
@@ -597,8 +777,20 @@ fn build_page3_ele(w_pt: f64, h_pt: f64) -> Vec<Operation> {
     );
     let m = 22.0 * PT_PER_MM;
     d.fill_color(0.08, 0.10, 0.14);
-    d.text("F2", 18.0, m + 10.0, m + 28.0, "DETALLES CONSTRUCTIVOS - CANALIZACIÓN SUBTERRÁNEA");
-    d.text("F1", 10.0, m + 10.0, m + 46.0, "ESCALA 1:25  |  PROFUNDIDAD EXCAVACIÓN 0.80 m");
+    d.text(
+        "F2",
+        18.0,
+        m + 10.0,
+        m + 28.0,
+        "DETALLES CONSTRUCTIVOS - CANALIZACIÓN SUBTERRÁNEA",
+    );
+    d.text(
+        "F1",
+        10.0,
+        m + 10.0,
+        m + 46.0,
+        "ESCALA 1:25  |  PROFUNDIDAD EXCAVACIÓN 0.80 m",
+    );
 
     // 1:25 -> 1 m = 40 mm
     let s25 = 40.0 * PT_PER_MM;
@@ -619,7 +811,13 @@ fn build_page3_ele(w_pt: f64, h_pt: f64) -> Vec<Operation> {
     d.circle(tx + tw * 0.35, ty + td - 18.0, 10.0);
     d.circle(tx + tw * 0.65, ty + td - 18.0, 10.0);
     d.fill_color(0.1, 0.1, 0.1);
-    d.text("F2", 10.0, tx + 10.0, ty + td + 24.0, "Zanja típica 1.20 m × 0.80 m - 2× PVC Conduit Ø110 mm");
+    d.text(
+        "F2",
+        10.0,
+        tx + 10.0,
+        ty + td + 24.0,
+        "Zanja típica 1.20 m × 0.80 m - 2× PVC Conduit Ø110 mm",
+    );
 
     ops
 }

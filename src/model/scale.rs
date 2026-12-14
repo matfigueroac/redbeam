@@ -701,8 +701,16 @@ mod tests {
             Rect2::from_min_max(Point2::new(100.0, 100.0), Point2::new(300.0, 300.0)),
             PageScale::from_metric_ratio(20.0),
         );
-        let s_out = resolve_scale_at(&page_scale, std::slice::from_ref(&vp), Point2::new(50.0, 50.0));
-        let s_in = resolve_scale_at(&page_scale, std::slice::from_ref(&vp), Point2::new(150.0, 150.0));
+        let s_out = resolve_scale_at(
+            &page_scale,
+            std::slice::from_ref(&vp),
+            Point2::new(50.0, 50.0),
+        );
+        let s_in = resolve_scale_at(
+            &page_scale,
+            std::slice::from_ref(&vp),
+            Point2::new(150.0, 150.0),
+        );
         assert!((s_out.ratio_x() - 100.0).abs() < 1e-6);
         assert!((s_in.ratio_x() - 20.0).abs() < 1e-6);
     }

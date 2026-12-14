@@ -7,7 +7,10 @@ impl RedBimApp {
         ctx: &egui::Context,
         actions: &mut Vec<UiAction>,
     ) {
-        if self.modal.is_some() || self.pdf_job.is_some() {
+        if self.modal.is_some()
+            || self.pdf_job.is_some()
+            || self.recovery.as_ref().is_some_and(|r| r.has_pending())
+        {
             return;
         }
         if self.canvas.inline_edit.is_some() {
@@ -235,6 +238,21 @@ impl RedBimApp {
                     Ok(tab) => self.add_and_activate_tab(tab, ctx),
                     Err(err) => self.show_toast(err),
                 },
+                UiAction::SaveAndClose(index) => {
+                    self.commit_active_edit(ctx);
+                    let target = index.or_else(|| self.tabs.iter().position(|t| t.dirty));
+                    if let Some(i) = target.filter(|i| *i < self.tabs.len()) {
+                        self.execute_actions(
+                            ctx,
+                            vec![UiAction::SelectTab(i), UiAction::SaveDocument],
+                        );
+                        if self.pdf_job.is_some() {
+                            self.close_after_save = Some(index.is_none());
+                        }
+                    } else if index.is_none() {
+                        self.execute_actions(ctx, vec![UiAction::ExitApp]);
+                    }
+                }
                 UiAction::SaveDocument | UiAction::SaveDocumentAs => {
                     let Some(tab) = self.tabs.get(self.active_tab) else {
                         continue;
@@ -332,6 +350,7 @@ impl RedBimApp {
                     );
                 }
                 UiAction::RunVisualSearch(rect_pt) => self.search_region(rect_pt, ctx),
+                UiAction::RecognizeText { all_pages } => self.run_ocr(all_pages, ctx),
                 UiAction::CreateCountFromVisualSearch {
                     page_index,
                     subject,
@@ -1286,6 +1305,9 @@ impl RedBimApp {
                     }
                 }
                 UiAction::ForceExitApp => {
+                    if let Some(recovery) = &mut self.recovery {
+                        recovery.discard_all();
+                    }
                     self.force_close_allowed = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }

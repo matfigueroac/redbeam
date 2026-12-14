@@ -23,17 +23,23 @@ pub fn draw_menu_bar(
     actions: &mut Vec<UiAction>,
 ) {
     let has_doc = tab.is_some();
+    let compact = ui.available_width() < 900.;
     egui::MenuBar::new().ui(ui, |ui| {
+        if compact {
+            ui.spacing_mut().item_spacing.x = 3.;
+        }
         // Brand emblem + title on far left
         if let Some(tid) = logo_tex {
             ui.add(egui::Image::new((tid, egui::vec2(18.0, 18.0))));
         }
-        ui.label(
-            RichText::new("RedBeam")
-                .strong()
-                .size(13.5)
-                .color(theme.accent_red),
-        );
+        if !compact {
+            ui.label(
+                RichText::new("RedBeam")
+                    .strong()
+                    .size(13.5)
+                    .color(theme.accent_red),
+            );
+        }
         ui.separator();
 
         ui.menu_button("Archivo", |ui| {
@@ -685,9 +691,13 @@ pub fn draw_menu_bar(
             if ui
                 .add(
                     egui::Button::new(
-                        RichText::new("⌘ Paleta (Ctrl+K)")
-                            .size(11.0)
-                            .color(theme.text_muted),
+                        RichText::new(if compact {
+                            "Ctrl+K"
+                        } else {
+                            "⌘ Paleta (Ctrl+K)"
+                        })
+                        .size(11.0)
+                        .color(theme.text_muted),
                     )
                     .fill(theme.control_bg)
                     .corner_radius(egui::CornerRadius::same(4)),

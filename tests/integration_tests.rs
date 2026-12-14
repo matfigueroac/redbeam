@@ -191,10 +191,7 @@ fn imperial_units_and_cloud_plus_round_trip() {
         .unwrap();
     let mut scale = PageScale::from_preset(p);
     scale.precision = Precision::Frac16;
-    let d_m = scale.distance_meters(
-        Point2::new(0.0, 0.0),
-        Point2::new(3.125 * PT_PER_INCH, 0.0),
-    );
+    let d_m = scale.distance_meters(Point2::new(0.0, 0.0), Point2::new(3.125 * PT_PER_INCH, 0.0));
     // 3.125 in / 0.25 in/ft = 12.5 ft = 12'-6"
     assert_eq!(scale.format_length_val(d_m), "12'-6\"");
 
@@ -244,7 +241,9 @@ fn perimeter_wall_area_and_unit_cost_csv() {
     let metrics = m.compute_metrics(&tab.pages[0].scale, &tab.pages[0].viewports);
     assert!((metrics.perimeter_m.unwrap() - 30.0).abs() < 1e-4);
     assert!((metrics.wall_area_m2.unwrap() - 78.0).abs() < 1e-4);
-    let item_cost = m.total_cost(&tab.pages[0].scale, &tab.pages[0].viewports).unwrap();
+    let item_cost = m
+        .total_cost(&tab.pages[0].scale, &tab.pages[0].viewports)
+        .unwrap();
     assert!((item_cost - 450_000.0).abs() < 1e-2);
 
     tab.markups.push(m);
@@ -272,8 +271,14 @@ fn combine_and_extract_pdf_pages_roundtrip() {
     assert_eq!(ext_tab.pages.len(), 1);
 
     let interp = default_interpreter_settings();
-    let rendered = render_page_rgba(&ext_tab.raw_pdf_bytes, 0, 600, &interp, &RenderSettings::default())
-        .expect("render extracted");
+    let rendered = render_page_rgba(
+        &ext_tab.raw_pdf_bytes,
+        0,
+        600,
+        &interp,
+        &RenderSettings::default(),
+    )
+    .expect("render extracted");
     assert!(rendered.width > 100 && rendered.height > 100);
 }
 
@@ -310,8 +315,14 @@ fn compare_pdf_pages_detects_real_differences() {
     );
 
     let interp = default_interpreter_settings();
-    let img = render_page_rgba(&diff_tab.raw_pdf_bytes, 0, 700, &interp, &RenderSettings::default())
-        .expect("render diff");
+    let img = render_page_rgba(
+        &diff_tab.raw_pdf_bytes,
+        0,
+        700,
+        &interp,
+        &RenderSettings::default(),
+    )
+    .expect("render diff");
     assert!(img.width > 200);
 }
 
@@ -322,7 +333,10 @@ fn saved_annotations_include_ap_appearance_streams() {
     let doc = lopdf::Document::load_mem(&saved).expect("lopdf load");
     let pages = doc.get_pages();
     let p0_id = pages[&1];
-    let p0_dict = doc.get_object(p0_id).and_then(|o| o.as_dict()).expect("page 0 dict");
+    let p0_dict = doc
+        .get_object(p0_id)
+        .and_then(|o| o.as_dict())
+        .expect("page 0 dict");
     let annots = p0_dict
         .get(b"Annots")
         .ok()
@@ -336,11 +350,20 @@ fn saved_annotations_include_ap_appearance_streams() {
 
     for aref in annots {
         let aid = aref.as_reference().expect("annot ref");
-        let adict = doc.get_object(aid).and_then(|o| o.as_dict()).expect("annot dict");
+        let adict = doc
+            .get_object(aid)
+            .and_then(|o| o.as_dict())
+            .expect("annot dict");
         let ap_obj = adict.get(b"AP").expect("/AP missing on saved annot");
         let ap_dict = ap_obj.as_dict().expect("/AP dict");
-        let n_id = ap_dict.get(b"N").and_then(|o| o.as_reference()).expect("/AP /N stream ref");
-        let stream = doc.get_object(n_id).and_then(|o| o.as_stream()).expect("/AP /N stream");
+        let n_id = ap_dict
+            .get(b"N")
+            .and_then(|o| o.as_reference())
+            .expect("/AP /N stream ref");
+        let stream = doc
+            .get_object(n_id)
+            .and_then(|o| o.as_stream())
+            .expect("/AP /N stream");
         assert_eq!(
             stream.dict.get(b"Subtype").and_then(|o| o.as_name()).ok(),
             Some(b"Form".as_slice())
@@ -381,7 +404,12 @@ fn base64_png_and_image_markup_flatten_roundtrip() {
 
     let saved = save_pdf_to_bytes(&tab).expect("save");
     let reopened = open_pdf_from_bytes("re.pdf", None, saved).expect("reopen");
-    assert!(reopened.markups.iter().any(|m| matches!(m.kind, MarkupKind::Image { .. })));
+    assert!(
+        reopened
+            .markups
+            .iter()
+            .any(|m| matches!(m.kind, MarkupKind::Image { .. }))
+    );
 
     let flattened = flatten_pdf_to_bytes(&tab).expect("flatten image");
     let interp = default_interpreter_settings();
@@ -394,7 +422,10 @@ fn base64_png_and_image_markup_flatten_roundtrip() {
         .iter()
         .filter(|px| px[0] > 150 && px[1] < 100 && px[2] < 100)
         .count();
-    assert!(colored > 100, "expected rendered red image pixels, got {colored}");
+    assert!(
+        colored > 100,
+        "expected rendered red image pixels, got {colored}"
+    );
 }
 
 #[test]
@@ -402,12 +433,21 @@ fn history_shares_image_bytes_and_moves_owned_edit_states() {
     use redbim::model::markup::MarkupAttachment;
     use std::sync::Arc;
 
-    let mut tab = open_pdf_from_bytes("historia", None, create_blank_pdf_bytes(100., 100., 1)).unwrap();
+    let mut tab =
+        open_pdf_from_bytes("historia", None, create_blank_pdf_bytes(100., 100., 1)).unwrap();
     let bytes = redbim::ui::icons::REDBIM_LOGO_PNG;
     let image: Arc<str> = base64_encode(bytes).into();
-    let mut mark = Markup::new(0, "Foto", "Test", MarkupStyle::default(), MarkupKind::Image {
-        rect: Rect2::from_xywh(1., 1., 12., 12.), png_b64: image.clone(), caption: "Plano".into(),
-    });
+    let mut mark = Markup::new(
+        0,
+        "Foto",
+        "Test",
+        MarkupStyle::default(),
+        MarkupKind::Image {
+            rect: Rect2::from_xywh(1., 1., 12., 12.),
+            png_b64: image.clone(),
+            caption: "Plano".into(),
+        },
+    );
     let attachment = MarkupAttachment::from_image_bytes("Terreno", bytes).unwrap();
     let photo = attachment.image_b64.clone();
     mark.attachments.push(attachment);
@@ -416,7 +456,9 @@ fn history_shares_image_bytes_and_moves_owned_edit_states() {
     tab.markups[0].comment = "Revisión".into();
     let live_vector = tab.markups.as_ptr();
     let historical = &tab.undo_stack[0].markups[0];
-    assert!(matches!(&historical.kind, MarkupKind::Image { png_b64, .. } if Arc::ptr_eq(&image, png_b64)));
+    assert!(
+        matches!(&historical.kind, MarkupKind::Image { png_b64, .. } if Arc::ptr_eq(&image, png_b64))
+    );
     assert!(Arc::ptr_eq(&photo, &historical.attachments[0].image_b64));
     assert!(tab.undo());
     assert_eq!(tab.redo_stack[0].markups.as_ptr(), live_vector);
@@ -487,9 +529,13 @@ fn async_worker_extracts_search_text_and_renders_priority_page() {
     let raw = Arc::new(save_pdf_to_bytes(&tab).expect("PDF with annotation appearances"));
     let interp = default_interpreter_settings();
     let settings = RenderSettings::default();
-    let clean = render_page_rgba(&strip_annots_for_render(&raw), 0, 500, &interp, &settings).unwrap();
+    let clean =
+        render_page_rgba(&strip_annots_for_render(&raw), 0, 500, &interp, &settings).unwrap();
     let annotated = render_page_rgba(&raw, 0, 500, &interp, &settings).unwrap();
-    assert!(clean.premul_rgba != annotated.premul_rgba, "fixture must have visible annotations");
+    assert!(
+        clean.premul_rgba != annotated.premul_rgba,
+        "fixture must have visible annotations"
+    );
 
     let worker = PdfRenderWorker::spawn(|| {});
     worker.send(RenderCommand::LoadDocument {
@@ -518,7 +564,10 @@ fn async_worker_extracts_search_text_and_renders_priority_page() {
             assert_eq!(r.document_revision(), 7);
             match r {
                 RenderResult::BasePageReady { image, .. } => {
-                    assert!(image.premul_rgba == clean.premul_rgba, "base page drew annotations twice");
+                    assert!(
+                        image.premul_rgba == clean.premul_rgba,
+                        "base page drew annotations twice"
+                    );
                     got_base = true;
                 }
                 RenderResult::SearchTextReady {
@@ -536,7 +585,10 @@ fn async_worker_extracts_search_text_and_renders_priority_page() {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(got_base && got_search, "got_base={got_base} got_search={got_search}");
+    assert!(
+        got_base && got_search,
+        "got_base={got_base} got_search={got_search}"
+    );
 }
 
 #[test]
@@ -548,7 +600,10 @@ fn ap_bbox_matches_annot_rect_and_vp_preserves_page_scale_with_detail_viewports(
 
     // Verify /Rect == /AP /N /BBox on page 1 annotations (no non-uniform squash)
     let p0_dict = doc.get_dictionary(pages[&1]).expect("p0 dict");
-    let annots = p0_dict.get(b"Annots").and_then(|o| o.as_array()).expect("annots");
+    let annots = p0_dict
+        .get(b"Annots")
+        .and_then(|o| o.as_array())
+        .expect("annots");
     for aref in annots {
         let aid = aref.as_reference().expect("annot ref");
         let adict = doc.get_dictionary(aid).expect("annot dict");
@@ -559,14 +614,27 @@ fn ap_bbox_matches_annot_rect_and_vp_preserves_page_scale_with_detail_viewports(
             .and_then(|ap| ap.get(b"N"))
             .and_then(|o| o.as_reference())
             .expect("/AP /N");
-        let stream = doc.get_object(n_id).and_then(|o| o.as_stream()).expect("AP stream");
-        let bbox = stream.dict.get(b"BBox").and_then(|o| o.as_array()).expect("BBox");
-        assert_eq!(rect, bbox, "/Rect and /AP /N /BBox must match 1:1 per ISO 32000-1");
+        let stream = doc
+            .get_object(n_id)
+            .and_then(|o| o.as_stream())
+            .expect("AP stream");
+        let bbox = stream
+            .dict
+            .get(b"BBox")
+            .and_then(|o| o.as_array())
+            .expect("BBox");
+        assert_eq!(
+            rect, bbox,
+            "/Rect and /AP /N /BBox must match 1:1 per ISO 32000-1"
+        );
     }
 
     // Verify Page 2 (ARQ-02) preserves BOTH full-page scale AND Detail Viewport in /VP
     let p1_dict = doc.get_dictionary(pages[&2]).expect("p1 dict");
-    let vps = p1_dict.get(b"VP").and_then(|o| o.as_array()).expect("/VP array");
+    let vps = p1_dict
+        .get(b"VP")
+        .and_then(|o| o.as_array())
+        .expect("/VP array");
     assert_eq!(vps.len(), 2, "expected page-level /VP + detail /VP");
 
     let root = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
@@ -649,7 +717,10 @@ fn layer_locking_blocks_delete_and_align_without_polluting_undo() {
     assert!(!tab.align_selected(AlignKind::Left));
     assert_eq!(tab.delete_selected(), 0);
     assert_eq!(tab.markups.len(), 2);
-    assert!(tab.undo_stack.is_empty(), "blocked ops must not push no-op undo snapshots");
+    assert!(
+        tab.undo_stack.is_empty(),
+        "blocked ops must not push no-op undo snapshots"
+    );
 }
 
 #[test]
@@ -668,7 +739,11 @@ fn json_import_remaps_uuids_and_groups_and_atomic_write_replaces_file() {
     assert_eq!(imported, orig_count);
     assert_eq!(tab.markups.len(), orig_count * 2);
     let unique_ids: std::collections::HashSet<_> = tab.markups.iter().map(|m| m.id).collect();
-    assert_eq!(unique_ids.len(), tab.markups.len(), "imported markups must get fresh UUIDs");
+    assert_eq!(
+        unique_ids.len(),
+        tab.markups.len(),
+        "imported markups must get fresh UUIDs"
+    );
 
     let target = tmp_dir.join("atomic_test.pdf");
     atomic_write_file(&target, b"first version").expect("write v1");
@@ -775,7 +850,11 @@ fn spaces_page_labels_custom_columns_and_hyperlinks_roundtrip_and_csv() {
         &tab.pages[0].scale,
         &tab.pages[0].viewports,
     );
-    assert!(iva_eval.error.is_none(), "unexpected formula error: {:?}", iva_eval.error);
+    assert!(
+        iva_eval.error.is_none(),
+        "unexpected formula error: {:?}",
+        iva_eval.error
+    );
     let iva_num = iva_eval.numeric.expect("numeric iva result");
     assert!(
         (iva_num - 327_250.0).abs() < 20.0,
@@ -809,17 +888,29 @@ fn spaces_page_labels_custom_columns_and_hyperlinks_roundtrip_and_csv() {
 
     // 5. CSV export contains Page Label, Space hierarchy, and Custom Column values
     let csv = export_markups_csv(&tab, CsvDelimiter::Semicolon);
-    assert!(csv.contains("Lámina;Espacio;"), "CSV missing Lámina/Espacio headers");
+    assert!(
+        csv.contains("Lámina;Espacio;"),
+        "CSV missing Lámina/Espacio headers"
+    );
     assert!(csv.contains("ARQ-01 · Planta"), "CSV missing page label");
-    assert!(csv.contains("Piso 1 > Bodega Norte"), "CSV missing hierarchical space");
-    assert!(csv.contains("Total c/IVA"), "CSV missing custom formula column header");
+    assert!(
+        csv.contains("Piso 1 > Bodega Norte"),
+        "CSV missing hierarchical space"
+    );
+    assert!(
+        csv.contains("Total c/IVA"),
+        "CSV missing custom formula column header"
+    );
 
     // 6. Save to PDF, inspect ISO /Subtype /Link annotations, and reopen full state roundtrip
     let saved = save_pdf_to_bytes(&tab).expect("save P0 doc");
     let doc = lopdf::Document::load_mem(&saved).expect("load saved pdf");
     let p0_id = doc.get_pages()[&1];
     let p0_dict = doc.get_dictionary(p0_id).expect("page 0 dict");
-    let annots = p0_dict.get(b"Annots").and_then(|o| o.as_array()).expect("annots");
+    let annots = p0_dict
+        .get(b"Annots")
+        .and_then(|o| o.as_array())
+        .expect("annots");
     let mut found_dest_link = false;
     let mut found_uri_link = false;
     for a in annots {
@@ -845,10 +936,13 @@ fn spaces_page_labels_custom_columns_and_hyperlinks_roundtrip_and_csv() {
     assert_eq!(reopened.pages[1].label.as_deref(), Some("EST-02 · Cortes"));
     assert_eq!(reopened.spaces.len(), 2);
     assert_eq!(reopened.custom_columns.len(), tab.custom_columns.len());
-    assert!(reopened
-        .markups
-        .iter()
-        .any(|m| matches!(m.kind, MarkupKind::Hyperlink { target: HyperlinkTarget::Page { page_index: 1 }, .. })));
+    assert!(reopened.markups.iter().any(|m| matches!(
+        m.kind,
+        MarkupKind::Hyperlink {
+            target: HyperlinkTarget::Page { page_index: 1 },
+            ..
+        }
+    )));
 }
 
 #[test]
@@ -973,7 +1067,10 @@ fn save_preserves_existing_widget_form_annotations() {
     let reloaded = Document::load_mem(&saved).expect("reload saved");
     let rp0_id = reloaded.get_pages()[&1];
     let rp0 = reloaded.get_dictionary(rp0_id).expect("page dict");
-    let annots = rp0.get(b"Annots").and_then(|o| o.as_array()).expect("annots");
+    let annots = rp0
+        .get(b"Annots")
+        .and_then(|o| o.as_array())
+        .expect("annots");
     let has_widget = annots.iter().any(|o| {
         o.as_reference()
             .ok()
@@ -982,7 +1079,10 @@ fn save_preserves_existing_widget_form_annotations() {
             .and_then(|s| s.as_name().ok())
             == Some(b"Widget")
     });
-    assert!(has_widget, "existing /Subtype /Widget form field must be preserved on save");
+    assert!(
+        has_widget,
+        "existing /Subtype /Widget form field must be preserved on save"
+    );
 }
 
 #[test]
@@ -1018,8 +1118,14 @@ fn flatten_and_unflatten_roundtrip_strips_overlay_and_restores_markups() {
 
     // Confirm flattened red pixels appear in the rendered PDF
     let interp = default_interpreter_settings();
-    let img_flat = render_page_rgba(&tab.raw_pdf_bytes, 0, 400, &interp, &RenderSettings::default())
-        .expect("render flattened");
+    let img_flat = render_page_rgba(
+        &tab.raw_pdf_bytes,
+        0,
+        400,
+        &interp,
+        &RenderSettings::default(),
+    )
+    .expect("render flattened");
     let red_flat = img_flat
         .premul_rgba
         .as_chunks::<4>()
@@ -1027,7 +1133,10 @@ fn flatten_and_unflatten_roundtrip_strips_overlay_and_restores_markups() {
         .iter()
         .filter(|px| px[0] > 160 && px[1] < 80 && px[2] < 80)
         .count();
-    assert!(red_flat > 150, "expected flattened red pixels, got {red_flat}");
+    assert!(
+        red_flat > 150,
+        "expected flattened red pixels, got {red_flat}"
+    );
 
     // 2. Simulate closing & reopening the flattened PDF file, then Unflatten
     let mut reopened = open_pdf_from_bytes("unflat_reopen.pdf", None, tab.raw_pdf_bytes.clone())
@@ -1043,9 +1152,14 @@ fn flatten_and_unflatten_roundtrip_strips_overlay_and_restores_markups() {
     assert!(!has_recoverable_flattened_markups(&reopened.raw_pdf_bytes));
 
     // Confirm the flattened red overlay was stripped from the page content stream!
-    let img_clean =
-        render_page_rgba(&reopened.raw_pdf_bytes, 0, 400, &interp, &RenderSettings::default())
-            .expect("render unflattened");
+    let img_clean = render_page_rgba(
+        &reopened.raw_pdf_bytes,
+        0,
+        400,
+        &interp,
+        &RenderSettings::default(),
+    )
+    .expect("render unflattened");
     let red_clean = img_clean
         .premul_rgba
         .as_chunks::<4>()
@@ -1053,7 +1167,10 @@ fn flatten_and_unflatten_roundtrip_strips_overlay_and_restores_markups() {
         .iter()
         .filter(|px| px[0] > 160 && px[1] < 80 && px[2] < 80)
         .count();
-    assert_eq!(red_clean, 0, "expected 0 red pixels after stripping flattened overlay");
+    assert_eq!(
+        red_clean, 0,
+        "expected 0 red pixels after stripping flattened overlay"
+    );
 }
 
 #[test]
@@ -1186,8 +1303,14 @@ fn headers_footers_apply_replace_and_remove_cleanly() {
     assert_eq!(applied, 2);
 
     let interp = default_interpreter_settings();
-    let img_with_hf = render_page_rgba(&tab.raw_pdf_bytes, 0, 600, &interp, &RenderSettings::default())
-        .expect("render hf");
+    let img_with_hf = render_page_rgba(
+        &tab.raw_pdf_bytes,
+        0,
+        600,
+        &interp,
+        &RenderSettings::default(),
+    )
+    .expect("render hf");
     let dark_with_hf = img_with_hf
         .premul_rgba
         .as_chunks::<4>()
@@ -1195,7 +1318,10 @@ fn headers_footers_apply_replace_and_remove_cleanly() {
         .iter()
         .filter(|px| px[0] < 120 && px[1] < 120 && px[2] < 120)
         .count();
-    assert!(dark_with_hf > 30, "expected rendered header/footer text pixels, got {dark_with_hf}");
+    assert!(
+        dark_with_hf > 30,
+        "expected rendered header/footer text pixels, got {dark_with_hf}"
+    );
 
     // Re-applying replaces instead of stacking
     let applied2 = apply_headers_footers_in_tab(&mut tab, &cfg).expect("reapply hf");
@@ -1204,8 +1330,14 @@ fn headers_footers_apply_replace_and_remove_cleanly() {
     // Removing strips all RedBIM header/footer overlays completely
     let removed = remove_headers_footers_in_tab(&mut tab).expect("remove hf");
     assert_eq!(removed, 2);
-    let img_clean = render_page_rgba(&tab.raw_pdf_bytes, 0, 600, &interp, &RenderSettings::default())
-        .expect("render clean");
+    let img_clean = render_page_rgba(
+        &tab.raw_pdf_bytes,
+        0,
+        600,
+        &interp,
+        &RenderSettings::default(),
+    )
+    .expect("render clean");
     let dark_clean = img_clean
         .premul_rgba
         .as_chunks::<4>()
@@ -1213,7 +1345,10 @@ fn headers_footers_apply_replace_and_remove_cleanly() {
         .iter()
         .filter(|px| px[0] < 120 && px[1] < 120 && px[2] < 120)
         .count();
-    assert_eq!(dark_clean, 0, "expected 0 dark pixels after removing headers/footers");
+    assert_eq!(
+        dark_clean, 0,
+        "expected 0 dark pixels after removing headers/footers"
+    );
 }
 
 #[test]
@@ -1251,7 +1386,10 @@ fn markup_capture_photo_attachment_roundtrip_and_csv() {
     let saved = save_pdf_to_bytes(&tab).expect("save with photo");
     let reopened = open_pdf_from_bytes("capture_re.pdf", None, saved).expect("reopen photo");
     assert_eq!(reopened.markups[0].attachments.len(), 1);
-    assert_eq!(reopened.markups[0].attachments[0].caption, "Fisura losa eje B");
+    assert_eq!(
+        reopened.markups[0].attachments[0].caption,
+        "Fisura losa eje B"
+    );
 }
 
 #[test]
@@ -1266,8 +1404,14 @@ fn tool_chest_sequences_and_toolset_export_import_roundtrip() {
         .expect("starter sequence set")
         .clone();
     let rdi_id = seq_set.items[0].id;
-    assert_eq!(chest.advance_item_sequence(rdi_id).as_deref(), Some("RDI-001"));
-    assert_eq!(chest.advance_item_sequence(rdi_id).as_deref(), Some("RDI-002"));
+    assert_eq!(
+        chest.advance_item_sequence(rdi_id).as_deref(),
+        Some("RDI-001")
+    );
+    assert_eq!(
+        chest.advance_item_sequence(rdi_id).as_deref(),
+        Some("RDI-002")
+    );
 
     let tmp_dir = std::env::temp_dir().join(format!("redbim_ts_test_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp_dir);
@@ -1276,7 +1420,10 @@ fn tool_chest_sequences_and_toolset_export_import_roundtrip() {
     let imported = ToolSet::import_from_file(&ts_path).expect("import toolset");
     assert_eq!(imported.title, seq_set.title);
     assert_eq!(imported.items.len(), seq_set.items.len());
-    assert_ne!(imported.id, seq_set.id, "imported set must receive a fresh UUID");
+    assert_ne!(
+        imported.id, seq_set.id,
+        "imported set must receive a fresh UUID"
+    );
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
 
@@ -1383,8 +1530,14 @@ fn destructive_redaction_removes_pixels_and_clears_recovery_metadata() {
 
     // Render sanitized page: zero red pixels must survive and black redaction box must be present
     let interp = default_interpreter_settings();
-    let img = render_page_rgba(&tab.raw_pdf_bytes, 0, 600, &interp, &RenderSettings::default())
-        .expect("render redacted");
+    let img = render_page_rgba(
+        &tab.raw_pdf_bytes,
+        0,
+        600,
+        &interp,
+        &RenderSettings::default(),
+    )
+    .expect("render redacted");
     let surviving_red = img
         .premul_rgba
         .as_chunks::<4>()
@@ -1399,8 +1552,14 @@ fn destructive_redaction_removes_pixels_and_clears_recovery_metadata() {
         .iter()
         .filter(|px| px[0] < 15 && px[1] < 15 && px[2] < 15)
         .count();
-    assert_eq!(surviving_red, 0, "sensitive red pixels must be completely destroyed");
-    assert!(black_box > 1000, "expected solid black redaction box, got {black_box}");
+    assert_eq!(
+        surviving_red, 0,
+        "sensitive red pixels must be completely destroyed"
+    );
+    assert!(
+        black_box > 1000,
+        "expected solid black redaction box, got {black_box}"
+    );
 }
 
 #[test]
@@ -1451,11 +1610,21 @@ fn color_processing_grayscale_bw_and_invert_preserve_live_markups() {
     )
     .expect("grayscale");
     assert_eq!(n, 1);
-    assert_eq!(tab.markups.len(), 1, "live markups must survive color processing");
+    assert_eq!(
+        tab.markups.len(),
+        1,
+        "live markups must survive color processing"
+    );
 
     let interp = default_interpreter_settings();
-    let img_gray = render_page_rgba(&tab.raw_pdf_bytes, 0, 400, &interp, &RenderSettings::default())
-        .expect("render gray");
+    let img_gray = render_page_rgba(
+        &tab.raw_pdf_bytes,
+        0,
+        400,
+        &interp,
+        &RenderSettings::default(),
+    )
+    .expect("render gray");
     let chromatic = img_gray
         .premul_rgba
         .as_chunks::<4>()
@@ -1463,7 +1632,10 @@ fn color_processing_grayscale_bw_and_invert_preserve_live_markups() {
         .iter()
         .filter(|px| px[0].abs_diff(px[2]) > 6)
         .count();
-    assert_eq!(chromatic, 0, "grayscale sheet must contain zero chromatic pixels");
+    assert_eq!(
+        chromatic, 0,
+        "grayscale sheet must contain zero chromatic pixels"
+    );
 
     // Invert should turn white background pixels dark
     apply_color_process_in_tab(
@@ -1475,8 +1647,14 @@ fn color_processing_grayscale_bw_and_invert_preserve_live_markups() {
         },
     )
     .expect("invert");
-    let img_inv = render_page_rgba(&tab.raw_pdf_bytes, 0, 400, &interp, &RenderSettings::default())
-        .expect("render inverted");
+    let img_inv = render_page_rgba(
+        &tab.raw_pdf_bytes,
+        0,
+        400,
+        &interp,
+        &RenderSettings::default(),
+    )
+    .expect("render inverted");
     let dark_bg = img_inv
         .premul_rgba
         .as_chunks::<4>()
@@ -1521,7 +1699,14 @@ fn reduce_pdf_file_size_compacts_large_embedded_raster_images() {
         Operation::new("q", vec![]),
         Operation::new(
             "cm",
-            vec![600.0.into(), 0.0.into(), 0.0.into(), 400.0.into(), 0.0.into(), 0.0.into()],
+            vec![
+                600.0.into(),
+                0.0.into(),
+                0.0.into(),
+                400.0.into(),
+                0.0.into(),
+                0.0.into(),
+            ],
         ),
         Operation::new("Do", vec![Object::Name(b"BIG0".to_vec())]),
         Operation::new("Q", vec![]),
@@ -1539,7 +1724,9 @@ fn reduce_pdf_file_size_compacts_large_embedded_raster_images() {
     });
     doc.objects.insert(
         pages_id,
-        Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![pid.into()], "Count" => 1i64 }),
+        Object::Dictionary(
+            dictionary! { "Type" => "Pages", "Kids" => vec![pid.into()], "Count" => 1i64 },
+        ),
     );
     let cat = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
     doc.trailer.set("Root", cat);
@@ -1547,8 +1734,8 @@ fn reduce_pdf_file_size_compacts_large_embedded_raster_images() {
     doc.save_to(&mut raw).expect("save bloated pdf");
 
     let mut tab = open_pdf_from_bytes("bloated.pdf", None, raw).expect("open bloated");
-    let rep = reduce_pdf_file_size_in_tab(&mut tab, OptimizePreset::MaxCompression)
-        .expect("optimize");
+    let rep =
+        reduce_pdf_file_size_in_tab(&mut tab, OptimizePreset::MaxCompression).expect("optimize");
     assert!(rep.images_reencoded >= 1);
     assert!(
         rep.saved_percent() > 80.0,
@@ -1560,7 +1747,13 @@ fn reduce_pdf_file_size_compacts_large_embedded_raster_images() {
 
     // Ensure optimized PDF still renders cleanly via hayro
     let interp = default_interpreter_settings();
-    let rendered = render_page_rgba(&tab.raw_pdf_bytes, 0, 400, &interp, &RenderSettings::default())
-        .expect("render optimized pdf");
+    let rendered = render_page_rgba(
+        &tab.raw_pdf_bytes,
+        0,
+        400,
+        &interp,
+        &RenderSettings::default(),
+    )
+    .expect("render optimized pdf");
     assert!(rendered.width > 100 && rendered.height > 100);
 }

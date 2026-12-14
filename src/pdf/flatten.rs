@@ -100,7 +100,15 @@ pub fn build_markup_appearance_stream(
             vec![a.into(), b_m.into(), c.into(), d.into(), e.into(), f.into()],
         ));
     }
-    draw_markup_pdf_ops(doc, &mut ops, &mut xobjects, m, page, page_h, page.page_index);
+    draw_markup_pdf_ops(
+        doc,
+        &mut ops,
+        &mut xobjects,
+        m,
+        page,
+        page_h,
+        page.page_index,
+    );
     ops.push(Operation::new("Q", vec![]));
     let content = Content { operations: ops }.encode().unwrap_or_default();
     let mut stream = Stream::new(
@@ -180,7 +188,15 @@ pub fn flatten_pdf_to_bytes_with_options(
             if recoverable {
                 flattened_markups.push(m.clone());
             }
-            draw_markup_pdf_ops(&mut doc, &mut ops, &mut xobjects, m, page_model, page_h, idx);
+            draw_markup_pdf_ops(
+                &mut doc,
+                &mut ops,
+                &mut xobjects,
+                m,
+                page_model,
+                page_h,
+                idx,
+            );
         }
 
         ops.push(Operation::new("Q", vec![]));
@@ -504,10 +520,7 @@ fn draw_markup_pdf_ops(
     let sb = sc[2] as f64 / 255.0;
 
     ops.push(Operation::new("q", vec![]));
-    ops.push(Operation::new(
-        "gs",
-        vec![Object::Name(b"RB_GS1".to_vec())],
-    ));
+    ops.push(Operation::new("gs", vec![Object::Name(b"RB_GS1".to_vec())]));
     ops.push(Operation::new("RG", vec![sr.into(), sg.into(), sb.into()]));
     ops.push(Operation::new(
         "w",
@@ -539,76 +552,85 @@ fn draw_markup_pdf_ops(
         _ => {}
     }
 
-    let emit_poly = |ops: &mut Vec<Operation>, pts: &[Point2], closed: bool, fill: Option<[u8; 4]>| {
-        if pts.len() < 2 {
-            return;
-        }
-        if let Some(fc) = fill {
-            ops.push(Operation::new("q", vec![]));
+    let emit_poly =
+        |ops: &mut Vec<Operation>, pts: &[Point2], closed: bool, fill: Option<[u8; 4]>| {
+            if pts.len() < 2 {
+                return;
+            }
+            if let Some(fc) = fill {
+                ops.push(Operation::new("q", vec![]));
+                ops.push(Operation::new("gs", vec![Object::Name(b"RB_GSF".to_vec())]));
+                ops.push(Operation::new(
+                    "rg",
+                    vec![
+                        (fc[0] as f64 / 255.0).into(),
+                        (fc[1] as f64 / 255.0).into(),
+                        (fc[2] as f64 / 255.0).into(),
+                    ],
+                ));
+                ops.push(Operation::new(
+                    "m",
+                    vec![pts[0].x.into(), py(pts[0].y).into()],
+                ));
+                for p in &pts[1..] {
+                    ops.push(Operation::new("l", vec![p.x.into(), py(p.y).into()]));
+                }
+                ops.push(Operation::new("h", vec![]));
+                ops.push(Operation::new("f", vec![]));
+                ops.push(Operation::new("Q", vec![]));
+            }
             ops.push(Operation::new(
-                "gs",
-                vec![Object::Name(b"RB_GSF".to_vec())],
+                "m",
+                vec![pts[0].x.into(), py(pts[0].y).into()],
             ));
-            ops.push(Operation::new(
-                "rg",
-                vec![
-                    (fc[0] as f64 / 255.0).into(),
-                    (fc[1] as f64 / 255.0).into(),
-                    (fc[2] as f64 / 255.0).into(),
-                ],
-            ));
-            ops.push(Operation::new("m", vec![pts[0].x.into(), py(pts[0].y).into()]));
             for p in &pts[1..] {
                 ops.push(Operation::new("l", vec![p.x.into(), py(p.y).into()]));
             }
-            ops.push(Operation::new("h", vec![]));
-            ops.push(Operation::new("f", vec![]));
-            ops.push(Operation::new("Q", vec![]));
-        }
-        ops.push(Operation::new("m", vec![pts[0].x.into(), py(pts[0].y).into()]));
-        for p in &pts[1..] {
-            ops.push(Operation::new("l", vec![p.x.into(), py(p.y).into()]));
-        }
-        if closed {
-            ops.push(Operation::new("s", vec![]));
-        } else {
-            ops.push(Operation::new("S", vec![]));
-        }
-    };
-
-    let emit_text = |ops: &mut Vec<Operation>, x: f64, y_top: f64, size: f64, col: [u8; 4], txt: &str| {
-        if txt.is_empty() {
-            return;
-        }
-        ops.push(Operation::new(
-            "rg",
-            vec![
-                (col[0] as f64 / 255.0).into(),
-                (col[1] as f64 / 255.0).into(),
-                (col[2] as f64 / 255.0).into(),
-            ],
-        ));
-        let font_name = if m.style.bold { b"RB_F2".to_vec() } else { b"RB_F1".to_vec() };
-        let line_h = size * 1.25;
-        ops.push(Operation::new("BT", vec![]));
-        ops.push(Operation::new(
-            "Tf",
-            vec![Object::Name(font_name), size.into()],
-        ));
-        for (li, line) in txt.split('\n').enumerate() {
-            let clean_line = line.trim_end_matches('\r');
-            if li == 0 {
-                ops.push(Operation::new("Td", vec![x.into(), py(y_top).into()]));
+            if closed {
+                ops.push(Operation::new("s", vec![]));
             } else {
-                ops.push(Operation::new("Td", vec![0.0.into(), (-line_h).into()]));
+                ops.push(Operation::new("S", vec![]));
+            }
+        };
+
+    let emit_text =
+        |ops: &mut Vec<Operation>, x: f64, y_top: f64, size: f64, col: [u8; 4], txt: &str| {
+            if txt.is_empty() {
+                return;
             }
             ops.push(Operation::new(
-                "Tj",
-                vec![Object::string_literal(to_winansi_bytes(clean_line))],
+                "rg",
+                vec![
+                    (col[0] as f64 / 255.0).into(),
+                    (col[1] as f64 / 255.0).into(),
+                    (col[2] as f64 / 255.0).into(),
+                ],
             ));
-        }
-        ops.push(Operation::new("ET", vec![]));
-    };
+            let font_name = if m.style.bold {
+                b"RB_F2".to_vec()
+            } else {
+                b"RB_F1".to_vec()
+            };
+            let line_h = size * 1.25;
+            ops.push(Operation::new("BT", vec![]));
+            ops.push(Operation::new(
+                "Tf",
+                vec![Object::Name(font_name), size.into()],
+            ));
+            for (li, line) in txt.split('\n').enumerate() {
+                let clean_line = line.trim_end_matches('\r');
+                if li == 0 {
+                    ops.push(Operation::new("Td", vec![x.into(), py(y_top).into()]));
+                } else {
+                    ops.push(Operation::new("Td", vec![0.0.into(), (-line_h).into()]));
+                }
+                ops.push(Operation::new(
+                    "Tj",
+                    vec![Object::string_literal(to_winansi_bytes(clean_line))],
+                ));
+            }
+            ops.push(Operation::new("ET", vec![]));
+        };
 
     let emit_arrow_head = |ops: &mut Vec<Operation>, from: Point2, to: Point2, end: LineEnd| {
         if end == LineEnd::None {
@@ -624,7 +646,10 @@ fn draw_markup_pdf_ops(
                 let right = back - n * (sz * 0.45);
                 ops.push(Operation::new("m", vec![left.x.into(), py(left.y).into()]));
                 ops.push(Operation::new("l", vec![to.x.into(), py(to.y).into()]));
-                ops.push(Operation::new("l", vec![right.x.into(), py(right.y).into()]));
+                ops.push(Operation::new(
+                    "l",
+                    vec![right.x.into(), py(right.y).into()],
+                ));
                 ops.push(Operation::new("S", vec![]));
             }
             LineEnd::ClosedArrow => {
@@ -634,7 +659,10 @@ fn draw_markup_pdf_ops(
                 ops.push(Operation::new("rg", vec![sr.into(), sg.into(), sb.into()]));
                 ops.push(Operation::new("m", vec![to.x.into(), py(to.y).into()]));
                 ops.push(Operation::new("l", vec![left.x.into(), py(left.y).into()]));
-                ops.push(Operation::new("l", vec![right.x.into(), py(right.y).into()]));
+                ops.push(Operation::new(
+                    "l",
+                    vec![right.x.into(), py(right.y).into()],
+                ));
                 ops.push(Operation::new("h", vec![]));
                 ops.push(Operation::new("f", vec![]));
             }
@@ -801,10 +829,7 @@ fn draw_markup_pdf_ops(
                 && points.len() >= 3
             {
                 ops.push(Operation::new("q", vec![]));
-                ops.push(Operation::new(
-                    "gs",
-                    vec![Object::Name(b"RB_GSF".to_vec())],
-                ));
+                ops.push(Operation::new("gs", vec![Object::Name(b"RB_GSF".to_vec())]));
                 ops.push(Operation::new(
                     "rg",
                     vec![
@@ -813,7 +838,10 @@ fn draw_markup_pdf_ops(
                         (fc[2] as f64 / 255.0).into(),
                     ],
                 ));
-                ops.push(Operation::new("m", vec![points[0].x.into(), py(points[0].y).into()]));
+                ops.push(Operation::new(
+                    "m",
+                    vec![points[0].x.into(), py(points[0].y).into()],
+                ));
                 for p in &points[1..] {
                     ops.push(Operation::new("l", vec![p.x.into(), py(p.y).into()]));
                 }
@@ -855,10 +883,7 @@ fn draw_markup_pdf_ops(
             }
         }
         MarkupKind::Highlight { strokes } => {
-            ops.push(Operation::new(
-                "gs",
-                vec![Object::Name(b"RB_GSH".to_vec())],
-            ));
+            ops.push(Operation::new("gs", vec![Object::Name(b"RB_GSH".to_vec())]));
             ops.push(Operation::new("J", vec![1i64.into()]));
             ops.push(Operation::new("j", vec![1i64.into()]));
             for s in strokes {
@@ -945,21 +970,37 @@ fn draw_markup_pdf_ops(
         MarkupKind::Hyperlink {
             rect, description, ..
         } => {
-            emit_poly(ops, &rect.corners(), true, m.style.fill_color.or(Some([37, 99, 235, 36])));
+            emit_poly(
+                ops,
+                &rect.corners(),
+                true,
+                m.style.fill_color.or(Some([37, 99, 235, 36])),
+            );
             if !description.is_empty() {
-                emit_text(ops, rect.min_x + 4.0, rect.min_y + 12.0, 9.0, sc, description);
+                emit_text(
+                    ops,
+                    rect.min_x + 4.0,
+                    rect.min_y + 12.0,
+                    9.0,
+                    sc,
+                    description,
+                );
             }
         }
-        MarkupKind::Redaction {
-            rect,
-            overlay_text,
-        } => {
+        MarkupKind::Redaction { rect, overlay_text } => {
             emit_poly(ops, &rect.corners(), true, Some([0, 0, 0, 255]));
             if !overlay_text.trim().is_empty() {
-                let cx = (rect.min_x + rect.max_x) * 0.5
-                    - overlay_text.chars().count() as f64 * 3.0;
+                let cx =
+                    (rect.min_x + rect.max_x) * 0.5 - overlay_text.chars().count() as f64 * 3.0;
                 let cy = (rect.min_y + rect.max_y) * 0.5 + 3.0;
-                emit_text(ops, cx.max(rect.min_x + 4.0), cy, 10.0, [255, 255, 255, 255], overlay_text);
+                emit_text(
+                    ops,
+                    cx.max(rect.min_x + 4.0),
+                    cy,
+                    10.0,
+                    [255, 255, 255, 255],
+                    overlay_text,
+                );
             }
         }
         MarkupKind::Image { rect, png_b64, .. } => {
@@ -978,10 +1019,7 @@ fn draw_markup_pdf_ops(
                         py(rect.max_y).into(),
                     ],
                 ));
-                ops.push(Operation::new(
-                    "Do",
-                    vec![Object::Name(name.into_bytes())],
-                ));
+                ops.push(Operation::new("Do", vec![Object::Name(name.into_bytes())]));
                 ops.push(Operation::new("Q", vec![]));
             }
             emit_poly(ops, &rect.corners(), true, None);
@@ -989,9 +1027,7 @@ fn draw_markup_pdf_ops(
     }
 
     let show_caption = m.measurement_opts().map(|o| o.show_caption).unwrap_or(true);
-    if show_caption
-        && let Some(caption) = metrics.primary_display
-    {
+    if show_caption && let Some(caption) = metrics.primary_display {
         let anchor = match &m.kind {
             MarkupKind::MeasureLength {
                 start,

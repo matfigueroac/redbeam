@@ -56,7 +56,11 @@ pub fn draw_measurements_panel(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Escala de lámina:").size(11.5).color(theme.text_muted));
+                        ui.label(
+                            RichText::new("Escala de lámina:")
+                                .size(11.5)
+                                .color(theme.text_muted),
+                        );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.add(
                                 egui::Label::new(
@@ -90,13 +94,20 @@ pub fn draw_measurements_panel(
                 });
 
             ui.add_space(8.0);
-            ui.label(RichText::new("Escalas métricas rápidas (Chile)").strong().size(12.0));
+            ui.label(
+                RichText::new("Escalas métricas rápidas (Chile)")
+                    .strong()
+                    .size(12.0),
+            );
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-                for preset in METRIC_PRESETS
-                    .iter()
-                    .filter(|p| ["1:10", "1:20", "1:25", "1:50", "1:75", "1:100", "1:125", "1:200", "1:500", "1:1000"].contains(&p.label))
-                {
+                for preset in METRIC_PRESETS.iter().filter(|p| {
+                    [
+                        "1:10", "1:20", "1:25", "1:50", "1:75", "1:100", "1:125", "1:200", "1:500",
+                        "1:1000",
+                    ]
+                    .contains(&p.label)
+                }) {
                     let is_cur = scale.is_set
                         && scale.paper_unit.is_metric()
                         && (scale.ratio_x() - preset.real_value).abs() < 0.1;
@@ -153,25 +164,49 @@ pub fn draw_measurements_panel(
             });
 
             scale_changed |= unit_combo(
-                ui, "Longitud:", &mut scale.display_unit, LengthUnit::ALL, LengthUnit::display_name,
+                ui,
+                "Longitud:",
+                &mut scale.display_unit,
+                LengthUnit::ALL,
+                LengthUnit::display_name,
             );
             scale_changed |= unit_combo(
-                ui, "Área:", &mut scale.area_unit, AreaUnit::ALL, AreaUnit::display_name,
+                ui,
+                "Área:",
+                &mut scale.area_unit,
+                AreaUnit::ALL,
+                AreaUnit::display_name,
             );
             scale_changed |= unit_combo(
-                ui, "Volumen:", &mut scale.volume_unit, VolumeUnit::ALL, VolumeUnit::display_name,
+                ui,
+                "Volumen:",
+                &mut scale.volume_unit,
+                VolumeUnit::ALL,
+                VolumeUnit::display_name,
             );
             scale_changed |= unit_combo(
-                ui, "Precisión:", &mut scale.precision, Precision::ALL, Precision::label,
+                ui,
+                "Precisión:",
+                &mut scale.precision,
+                Precision::ALL,
+                Precision::label,
             );
             scale_changed |= unit_combo(
-                ui, "Pendiente:", &mut scale.slope_format, SlopeFormat::ALL, SlopeFormat::display_name,
+                ui,
+                "Pendiente:",
+                &mut scale.slope_format,
+                SlopeFormat::ALL,
+                SlopeFormat::display_name,
             );
 
             ui.separator();
 
             // Measurement tools quick grid
-            ui.label(RichText::new("Herramientas de medición").strong().size(12.0));
+            ui.label(
+                RichText::new("Herramientas de medición")
+                    .strong()
+                    .size(12.0),
+            );
             ui.horizontal_wrapped(|ui| {
                 for tool in [
                     ActiveTool::MeasureLength,
@@ -210,7 +245,11 @@ pub fn draw_measurements_panel(
 
             // Viewports section
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("Viewports ({})", viewports.len())).strong().size(12.0));
+                ui.label(
+                    RichText::new(format!("Viewports ({})", viewports.len()))
+                        .strong()
+                        .size(12.0),
+                );
                 if ui.small_button("+ Dibujar Viewport").clicked() {
                     actions.push(UiAction::SetTool(ActiveTool::ViewportRegion));
                 }
@@ -225,12 +264,20 @@ pub fn draw_measurements_panel(
                     .wrap(),
                 );
                 ui.horizontal(|ui| {
-                    if ui.small_button("Editar").on_hover_text("Editar nombre y escala del Viewport").clicked() {
+                    if ui
+                        .small_button("Editar")
+                        .on_hover_text("Editar nombre y escala del Viewport")
+                        .clicked()
+                    {
                         actions.push(UiAction::OpenDialog(DialogRequest::EditViewport {
                             viewport_id: vp.id,
                         }));
                     }
-                    if ui.small_button("✕").on_hover_text("Eliminar Viewport").clicked() {
+                    if ui
+                        .small_button("✕")
+                        .on_hover_text("Eliminar Viewport")
+                        .clicked()
+                    {
                         actions.push(UiAction::DeleteViewport(vp.id));
                     }
                 });

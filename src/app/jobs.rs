@@ -13,6 +13,8 @@ pub(super) struct PdfJob {
 }
 
 enum PdfJobResult {
+    Recovered(Box<DocumentTab>),
+    Recognized(Uuid, u64, Vec<(usize, String)>),
     Saved {
         doc_id: Uuid,
         path: PathBuf,
@@ -71,6 +73,41 @@ pub(super) type OverlayOptions = (
 );
 
 impl RedBimApp {
+    pub(super) fn restore_pdf(&mut self, path: PathBuf, title: String, ctx: &egui::Context) {
+        self.start_pdf_job("Recuperando copia…", ctx, move || {
+            let mut tab = open_pdf_file(&path)?;
+            tab.file_path = None;
+            tab.title = format!("Recuperado - {title}");
+            tab.mark_edited();
+            Ok(PdfJobResult::Recovered(Box::new(tab)))
+        });
+    }
+
+    pub(super) fn run_ocr(&mut self, all_pages: bool, ctx: &egui::Context) {
+        if self.pdf_job.is_some() {
+            return;
+        }
+        let Some(tab) = self.tabs.get(self.active_tab) else {
+            return;
+        };
+        let (id, revision, raw) = (tab.id, tab.render_revision, tab.raw_pdf_bytes.clone());
+        let page = tab.active_page_index();
+        let pages = if all_pages {
+            0..tab.pages.len()
+        } else {
+            page..page + 1
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let token = cancel.clone();
+        self.start_pdf_job("Reconociendo texto localmente…", ctx, move || {
+            ocr::recognize(raw, pages, &token)
+                .map(|text| PdfJobResult::Recognized(id, revision, text))
+        });
+        if let Some(job) = &mut self.pdf_job {
+            job.cancel = Some(cancel);
+        }
+    }
+
     pub(super) fn draw_pdf_job(&self, ctx: &egui::Context) {
         let Some(job) = &self.pdf_job else { return };
         let cancelled = job
@@ -524,12 +561,39 @@ impl RedBimApp {
             .as_ref()
             .is_some_and(|flag| flag.load(Ordering::Relaxed));
         self.pdf_job = None;
+        let close_after_save = self.close_after_save.take();
         if cancelled {
             self.show_toast("Operación cancelada");
             self.start_next_open(ctx);
             return;
         }
         match result {
+            Ok(PdfJobResult::Recovered(tab)) => {
+                if let Some(recovery) = &mut self.recovery {
+                    recovery.restored(tab.id);
+                }
+                self.add_and_activate_tab(*tab, ctx);
+                self.show_toast("Copia recuperada · Guardar como para conservarla");
+            }
+            Ok(PdfJobResult::Recognized(id, revision, pages)) => {
+                if let Some(tab) = self
+                    .tabs
+                    .iter_mut()
+                    .find(|t| t.id == id && t.render_revision == revision)
+                {
+                    let total = pages.len();
+                    let count = pages
+                        .iter()
+                        .filter(|(_, text)| !text.trim().is_empty())
+                        .count();
+                    tab.ocr_pages.extend(pages);
+                    tab.ocr_revision = tab.ocr_revision.wrapping_add(1);
+                    self.search.focus = true;
+                    self.show_toast(format!(
+                        "OCR · texto detectado en {count} de {total} láminas"
+                    ));
+                }
+            }
             Ok(PdfJobResult::Transformed {
                 doc_id,
                 snapshot,
@@ -597,11 +661,21 @@ impl RedBimApp {
                         .to_string();
                     tab.file_path = Some(path.clone());
                     tab.dirty = false;
-                    if remember_destination {
+                    if let Some(recovery) = &mut self.recovery {
+                        recovery.forget(doc_id);
+                    }
+                    if remember_destination && self.interactive {
                         self.settings.push_recent(path);
                     }
                 }
                 self.show_toast("PDF guardado correctamente");
+                if let Some(exit) = close_after_save {
+                    if exit {
+                        self.execute_actions(ctx, vec![UiAction::SaveAndClose(None)]);
+                    } else if let Some(index) = self.tabs.iter().position(|t| t.id == doc_id) {
+                        self.close_tab_immediate(index);
+                    }
+                }
             }
             Ok(PdfJobResult::Exported) => self.show_toast("PDF aplanado exportado correctamente"),
             Ok(PdfJobResult::CsvExported(count)) => {
@@ -758,6 +832,53 @@ mod tests {
         assert!(csv.find("Primera fila").unwrap() < csv.find("Última fila").unwrap());
         assert!(csv.contains("TOTALES;2 marcas;"));
         assert_eq!(app.tabs[0].markups[1].subject, "Excluida");
+    }
+
+    #[test]
+    fn save_and_close_waits_for_the_right_tab_and_stops_on_failure() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = RedBimApp::for_benchmark(
+            &cc,
+            LaunchConfig {
+                files: vec![],
+                demo: true,
+                light_theme: false,
+                open_measurements_tab: false,
+                screenshot_out: None,
+            },
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let mut other = open_demo_chile_document().unwrap();
+        other.file_path = Some(dir.path().join("other.pdf"));
+        other.mark_edited();
+        let other_id = other.id;
+        app.add_and_activate_tab(other, &ctx);
+        app.tabs[0].mark_edited();
+        app.tabs[0].file_path = Some(dir.path().to_owned());
+        let finish = |app: &mut RedBimApp| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while app.pdf_job.is_some() {
+                assert!(Instant::now() < deadline);
+                app.poll_pdf_job(&ctx);
+                std::thread::sleep(Duration::from_millis(3));
+            }
+        };
+        app.execute_actions(&ctx, vec![UiAction::SaveAndClose(Some(0))]);
+        finish(&mut app);
+        assert_eq!(app.tabs.len(), 2);
+        assert!(app.tabs[0].dirty);
+        app.tabs[0].file_path = Some(dir.path().join("first.pdf"));
+        app.execute_actions(&ctx, vec![UiAction::SaveAndClose(Some(0))]);
+        assert_eq!(app.tabs.len(), 2);
+        finish(&mut app);
+        assert_eq!(app.tabs.len(), 1);
+        assert_eq!(app.tabs[0].id, other_id);
+        assert!(open_pdf_file(&dir.path().join("first.pdf")).is_ok());
+        app.execute_actions(&ctx, vec![UiAction::SaveAndClose(None)]);
+        finish(&mut app);
+        assert!(app.force_close_allowed);
+        assert!(open_pdf_file(&dir.path().join("other.pdf")).is_ok());
     }
 
     #[test]

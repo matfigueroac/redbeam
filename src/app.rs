@@ -1,6 +1,8 @@
 mod actions;
 mod images;
 mod jobs;
+mod ocr;
+mod recovery;
 mod render;
 mod sidebars;
 use crate::geometry::math::Point2;
@@ -207,6 +209,70 @@ mod sidebar_tests {
     use egui::{Event, Modifiers, PointerButton, RawInput, pos2, vec2};
 
     #[test]
+    fn compact_bars_fit_scaled_displays() {
+        for (width, scale) in [(740., 1.5), (910., 1.5), (1024., 1.25), (1366., 1.)] {
+            let ctx = egui::Context::default();
+            let theme = RedBimTheme::from_mode(ThemeMode::Dark);
+            theme.apply(&ctx);
+            let mut input = RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(pos2(0., 0.), vec2(width, 470.))),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(scale);
+            let mut tab = open_demo_chile_document().unwrap();
+            tab.split_mode = SplitViewMode::Vertical;
+            tab.selected_ids = tab.markups.iter().map(|m| m.id).collect();
+            let mut settings = AppSettings::default();
+            let mut panels = PanelVisibility {
+                left_open: true,
+                right_open: true,
+                markups_open: false,
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                let bounds = ui.available_rect_before_wrap();
+                draw_menu_bar(
+                    ui,
+                    Some(&tab),
+                    &mut settings,
+                    &mut panels,
+                    None,
+                    &theme,
+                    &mut vec![],
+                );
+                draw_main_toolbar(
+                    ui,
+                    Some(&mut tab),
+                    ActiveTool::Select,
+                    &mut MarkupStyle::default(),
+                    &mut MeasurementOptions::default(),
+                    &mut panels,
+                    &theme,
+                    &mut vec![],
+                );
+                draw_status_bar(
+                    ui,
+                    Some(&tab),
+                    ActiveTool::Select,
+                    false,
+                    &mut settings,
+                    &theme,
+                    &mut vec![],
+                );
+                assert!(
+                    ui.min_rect().right() <= bounds.right() + 1.0,
+                    "{width} at {scale}x: {:?}",
+                    ui.min_rect()
+                );
+                assert!(ui.min_rect().height() < 115.);
+            });
+        }
+    }
+
+    #[test]
     fn image_textures_follow_edits_panes_and_photo_previews() {
         let ctx = egui::Context::default();
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
@@ -317,12 +383,16 @@ mod sidebar_tests {
         assert!(!visible.keep_tile(doc, 2, false));
         app.tabs[0].split_mode = SplitViewMode::None;
         app.update_visible_pages();
+        app.requested_snaps.remove(&(doc, 1));
+        app.ensure_page_requested(doc, 1);
+        assert!(!app.requested_snaps.contains(&(doc, 1)));
         assert_eq!(app.base_textures.len(), 2);
         assert!(!app.requested_base.contains(&(doc, 2)));
         assert!(!app.requested_snaps.contains(&(doc, 2)));
         app.tabs[0].camera.page_index = 2;
         app.update_visible_pages();
         app.ensure_page_requested(doc, 2);
+        assert!(app.requested_snaps.contains(&(doc, 2)));
         assert!(app.requested_base.contains(&(doc, 2)));
         assert!(!app.base_textures.contains_key(&(doc, 0)));
     }
@@ -650,6 +720,8 @@ struct CachedImageSource {
 }
 
 pub struct RedBimApp {
+    recovery: Option<recovery::Recovery>,
+    close_after_save: Option<bool>,
     pdf_job: Option<PdfJob>,
     pending_files: std::collections::VecDeque<PathBuf>,
     visible_pages: Option<VisiblePages>,
@@ -744,6 +816,8 @@ impl RedBimApp {
         };
 
         let mut app = Self {
+            recovery: None,
+            close_after_save: None,
             left_panel_width: settings.panel_left_width,
             right_panel_width: settings.panel_right_width,
             settings,
@@ -821,6 +895,12 @@ impl RedBimApp {
         }
         app.open_files(launch.files, &cc.egui_ctx);
         if interactive {
+            if !cfg!(test) {
+                match recovery::Recovery::new() {
+                    Ok(manager) => app.recovery = Some(manager),
+                    Err(error) => app.show_toast(error),
+                }
+            }
             app.updates.check_on_startup(&cc.egui_ctx);
         }
         app
@@ -881,6 +961,9 @@ impl RedBimApp {
             return;
         }
         let doc_id = self.tabs[idx].id;
+        if let Some(recovery) = &mut self.recovery {
+            recovery.forget(doc_id);
+        }
         let was_active = idx == self.active_tab;
         self.worker.send(RenderCommand::CloseDocument { doc_id });
         self.tabs.remove(idx);
@@ -1124,7 +1207,10 @@ impl eframe::App for RedBimApp {
             egui::Window::new("Lista de marcas")
                 .id(egui::Id::unique("redbim_markups_window"))
                 .open(&mut self.panels.markups_open)
-                .default_size([860.0, 270.0])
+                .default_size([(ctx.content_rect().width() - 48.).min(860.), 270.0])
+                .max_size(
+                    (ctx.content_rect().size() - egui::vec2(32., 60.)).max(egui::vec2(420., 170.)),
+                )
                 .min_size([420.0, 170.0])
                 .collapsible(false)
                 .show(&ctx, |ui| {
@@ -1155,8 +1241,14 @@ impl eframe::App for RedBimApp {
             );
         }
 
+        self.recovery_ui(&ctx);
         self.updates.poll();
-        if self.modal.is_none() && !busy && !close_requested && self.updates.show(&ctx) {
+        if self.modal.is_none()
+            && !busy
+            && !close_requested
+            && !self.recovery.as_ref().is_some_and(|r| r.has_pending())
+            && self.updates.show(&ctx)
+        {
             self.commit_active_edit(&ctx);
             if self.tabs.iter().any(|tab| tab.dirty) {
                 self.show_toast("Guarda los cambios de tus planos para instalar la actualización.");

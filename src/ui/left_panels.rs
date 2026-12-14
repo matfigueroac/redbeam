@@ -156,7 +156,13 @@ fn draw_thumbnails_panel(
     let total = tab.pages.len();
 
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("Páginas ({total})")).strong());
+        let caption = if ui.available_width() < 215. {
+            total.to_string()
+        } else {
+            format!("Páginas ({total})")
+        };
+        ui.label(RichText::new(caption).strong())
+            .on_hover_text("Total de páginas");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
                 .small_button("+ Pág.")

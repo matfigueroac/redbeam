@@ -236,6 +236,20 @@ pub(super) struct MarkupsTable {
 }
 
 impl MarkupsTable {
+    pub(super) fn narrow(&self, query: &str) -> Self {
+        let mut result = Self {
+            visible_cols: self.visible_cols.clone(),
+            custom_sums: vec![(0., 0); self.visible_cols.len()],
+            ..Default::default()
+        };
+        for row in &self.rows {
+            if row.searchable.contains(query) {
+                result.add(row.clone());
+            }
+        }
+        result
+    }
+
     fn add(&mut self, row: Arc<MarkupRow>) {
         self.sum_len_m += row.length_m.unwrap_or(0.);
         self.sum_perim_m += row.perimeter_m.unwrap_or(0.);

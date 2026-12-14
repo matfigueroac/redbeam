@@ -81,7 +81,10 @@ impl SnapIndex {
         let cell = self.cell_of(pt);
         let bucket = self.points.entry(cell).or_default();
         // Avoid duplicates within 0.25 pt
-        if bucket.iter().any(|(existing, k)| *k == kind && existing.dist_sq(pt) < 0.0625) {
+        if bucket
+            .iter()
+            .any(|(existing, k)| *k == kind && existing.dist_sq(pt) < 0.0625)
+        {
             return;
         }
         if bucket.len() < 96 {
@@ -153,16 +156,16 @@ impl SnapIndex {
                             continue;
                         }
                         let d2 = pt.dist_sq(target);
-                        if d2 <= max_sq
-                            && best_ep.as_ref().is_none_or(|(b_d2, _)| d2 < *b_d2)
-                        {
+                        if d2 <= max_sq && best_ep.as_ref().is_none_or(|(b_d2, _)| d2 < *b_d2) {
                             best_ep = Some((d2, SnapResult { point: pt, kind }));
                         }
                     }
                 }
             }
         }
-        best_ep.map(|(_, r)| r).or_else(|| self.query_nearest(target, radius_pt))
+        best_ep
+            .map(|(_, r)| r)
+            .or_else(|| self.query_nearest(target, radius_pt))
     }
 }
 
@@ -284,9 +287,7 @@ fn markup_snap_points(m: &Markup) -> Vec<Point2> {
             .chain(cutouts.iter().flatten().copied())
             .collect(),
         MarkupKind::CloudPlus {
-            cloud_points,
-            knee,
-            ..
+            cloud_points, knee, ..
         } => {
             let mut pts = cloud_points.clone();
             pts.push(*knee);
@@ -318,7 +319,10 @@ pub fn apply_ortho_constraint(origin: Point2, target: Point2, active: bool) -> P
     let angle = delta.y.atan2(delta.x);
     let step = std::f64::consts::FRAC_PI_4; // 45° steps
     let snapped = (angle / step).round() * step;
-    Point2::new(origin.x + len * snapped.cos(), origin.y + len * snapped.sin())
+    Point2::new(
+        origin.x + len * snapped.cos(),
+        origin.y + len * snapped.sin(),
+    )
 }
 
 /// Soft magnetic alignment to exact horizontal (0°/180°) or vertical (90°/270°)
@@ -365,9 +369,7 @@ pub fn snap_markup_points_to_index(m: &mut Markup, index: &SnapIndex, max_radius
         | MarkupKind::Arrow { start, end }
         | MarkupKind::MeasureLength { start, end, .. }
         | MarkupKind::MeasureDiameter {
-            p1: start,
-            p2: end,
-            ..
+            p1: start, p2: end, ..
         } => {
             snap_pt(start);
             snap_pt(end);

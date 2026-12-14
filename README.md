@@ -27,6 +27,8 @@ Compatible con **Windows 10 22H2 y Windows 11 en x64**. La desinstalación está
 - **Cubicar y presupuestar.** Calibra la escala con dos puntos, mide longitudes, áreas o volúmenes y registra conteos y precios unitarios. Exporta a CSV para Excel.
 - **Preparar entregas.** Combina, extrae y reorganiza páginas. Exporta PDF aplanados para fijar las marcas en la lámina.
 
+En la versión **0.4.0**, usa **Ctrl+F → OCR** para buscar en escaneos con el motor local de Windows. RedBeam también guarda copias de recuperación de los planos con cambios cada 30 segundos. [Cómo recuperar un plano](docs/funciones.md#trabajo-con-planos).
+
 ![Pantalla de inicio de RedBeam con acceso al plano de ejemplo](docs/img/inicio.jpg)
 
 RedBeam trabaja con tus archivos localmente. Puedes volver a consultar GitHub desde **Ayuda → Buscar actualizaciones**. El [`PDF de ejemplo`](samples/plano_demo_chile.pdf) también está en el repositorio.

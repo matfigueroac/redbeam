@@ -269,6 +269,8 @@ pub struct DocumentTab {
     pub redo_stack: Vec<UndoSnapshot>,
     pub search_text_by_page: Vec<String>,
     pub search_ready: bool,
+    pub(crate) ocr_pages: std::collections::BTreeMap<usize, String>,
+    pub(crate) ocr_revision: u64,
 }
 
 impl DocumentTab {
@@ -327,6 +329,8 @@ impl DocumentTab {
             redo_stack: Vec::new(),
             search_text_by_page: vec![String::new(); page_count],
             search_ready: false,
+            ocr_pages: Default::default(),
+            ocr_revision: 0,
         }
     }
 

@@ -330,7 +330,11 @@ pub fn point_in_polygon(pt: Point2, poly: &[Point2]) -> bool {
     inside
 }
 
-pub fn point_in_polygon_with_cutouts(pt: Point2, outer: &[Point2], cutouts: &[Vec<Point2>]) -> bool {
+pub fn point_in_polygon_with_cutouts(
+    pt: Point2,
+    outer: &[Point2],
+    cutouts: &[Vec<Point2>],
+) -> bool {
     if !point_in_polygon(pt, outer) {
         return false;
     }
@@ -541,9 +545,7 @@ pub fn clip_hatch_lines(
         for pair in hits.windows(2) {
             let p0 = dir * pair[0] + norm * d;
             let p1 = dir * pair[1] + norm * d;
-            if p0.dist(p1) > 0.5
-                && point_in_polygon_with_cutouts(p0.midpoint(p1), outer, cutouts)
-            {
+            if p0.dist(p1) > 0.5 && point_in_polygon_with_cutouts(p0.midpoint(p1), outer, cutouts) {
                 result.push((p0, p1));
             }
         }
@@ -566,7 +568,8 @@ pub fn dimension_offset_segment(a: Point2, b: Point2, offset_pt: f64) -> (Point2
 }
 
 fn seg_properly_intersects(a: Point2, b: Point2, c: Point2, d: Point2) -> bool {
-    let cross = |p: Point2, q: Point2, r: Point2| (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    let cross =
+        |p: Point2, q: Point2, r: Point2| (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
     let d1 = cross(a, b, c);
     let d2 = cross(a, b, d);
     let d3 = cross(c, d, a);
@@ -576,7 +579,8 @@ fn seg_properly_intersects(a: Point2, b: Point2, c: Point2, d: Point2) -> bool {
 }
 
 fn point_in_tri_strict(p: Point2, a: Point2, b: Point2, c: Point2) -> bool {
-    let cross = |u: Point2, v: Point2, w: Point2| (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x);
+    let cross =
+        |u: Point2, v: Point2, w: Point2| (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x);
     let c1 = cross(a, b, p);
     let c2 = cross(b, c, p);
     let c3 = cross(c, a, p);

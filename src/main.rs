@@ -54,7 +54,7 @@ fn main() -> eframe::Result<()> {
         .with_icon(Arc::new(redbim::ui::icons::generate_app_icon()))
         .with_inner_size([1440.0, 880.0])
         .with_maximized(true)
-        .with_min_inner_size([960.0, 620.0]);
+        .with_min_inner_size([740.0, 470.0]);
     #[cfg(target_os = "windows")]
     let viewport = viewport.with_decorations(false);
     let options = eframe::NativeOptions {

@@ -1,5 +1,7 @@
 use crate::geometry::snap::SnapSettings;
-use crate::model::units::{AreaUnit, LengthUnit, Precision, SheetDisplayUnit, SlopeFormat, UnitSystem, VolumeUnit};
+use crate::model::units::{
+    AreaUnit, LengthUnit, Precision, SheetDisplayUnit, SlopeFormat, UnitSystem, VolumeUnit,
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 

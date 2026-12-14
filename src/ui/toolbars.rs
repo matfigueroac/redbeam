@@ -103,6 +103,13 @@ pub fn draw_main_toolbar(
     let can_undo = tab.as_ref().is_some_and(|t| !t.undo_stack.is_empty());
     let can_redo = tab.as_ref().is_some_and(|t| !t.redo_stack.is_empty());
     let compact = ui.available_width() < 1020.0;
+    let shown = if ui.available_width() < 805.0 {
+        1
+    } else if ui.available_width() < 955.0 {
+        2
+    } else {
+        4
+    };
     let selection = tab
         .as_ref()
         .filter(|t| !t.selected_ids.is_empty())
@@ -177,12 +184,15 @@ pub fn draw_main_toolbar(
 
         // 3. Comentarios y texto (esenciales + desplegable)
         toolbar_group(ui, theme, |ui| {
-            for tool in [
+            let tools = [
                 ActiveTool::Note,
                 ActiveTool::TextBox,
                 ActiveTool::Callout,
                 ActiveTool::Cloud,
-            ] {
+                ActiveTool::Typewriter,
+                ActiveTool::CloudPlus,
+            ];
+            for &tool in &tools[..shown] {
                 if icon_button(
                     ui,
                     26.0,
@@ -201,7 +211,7 @@ pub fn draw_main_toolbar(
                 ui,
                 "tb_more_text",
                 "Más herramientas de texto y revisión",
-                &[ActiveTool::Typewriter, ActiveTool::CloudPlus],
+                &tools[shown..],
                 active_tool,
                 has_doc,
                 theme,
@@ -211,12 +221,16 @@ pub fn draw_main_toolbar(
 
         // 4. Dibujo y formas (esenciales + desplegable)
         toolbar_group(ui, theme, |ui| {
-            for tool in [
+            let tools = [
                 ActiveTool::Arrow,
                 ActiveTool::Line,
                 ActiveTool::Rectangle,
                 ActiveTool::Highlight,
-            ] {
+                ActiveTool::Polyline, ActiveTool::Arc, ActiveTool::Ellipse, ActiveTool::Polygon,
+                ActiveTool::Ink, ActiveTool::Stamp, ActiveTool::Image, ActiveTool::Legend,
+                ActiveTool::Snapshot, ActiveTool::Hyperlink, ActiveTool::Redaction,
+            ];
+            for &tool in &tools[..shown] {
                 if icon_button(
                     ui,
                     26.0,
@@ -235,19 +249,7 @@ pub fn draw_main_toolbar(
                 ui,
                 "tb_more_shapes",
                 "Más formas y marcas (Polilínea, Arco, Elipse, Polígono, Tinta, Sello, Imagen...)",
-                &[
-                    ActiveTool::Polyline,
-                    ActiveTool::Arc,
-                    ActiveTool::Ellipse,
-                    ActiveTool::Polygon,
-                    ActiveTool::Ink,
-                    ActiveTool::Stamp,
-                    ActiveTool::Image,
-                    ActiveTool::Legend,
-                    ActiveTool::Snapshot,
-                    ActiveTool::Hyperlink,
-                    ActiveTool::Redaction,
-                ],
+                &tools[shown..],
                 active_tool,
                 has_doc,
                 theme,
@@ -270,12 +272,16 @@ pub fn draw_main_toolbar(
             {
                 actions.push(UiAction::StartTwoPointCalibration);
             }
-            for tool in [
+            let tools = [
                 ActiveTool::MeasureLength,
                 ActiveTool::MeasureArea,
                 ActiveTool::MeasurePerimeter,
                 ActiveTool::MeasureCount,
-            ] {
+                ActiveTool::MeasurePolylength, ActiveTool::MeasureVolume, ActiveTool::MeasureAngle,
+                ActiveTool::MeasureRadius, ActiveTool::MeasureDiameter, ActiveTool::CutoutPoly,
+                ActiveTool::ViewportRegion, ActiveTool::Space, ActiveTool::VisualSearch,
+            ];
+            for &tool in &tools[..shown] {
                 if icon_button(
                     ui,
                     26.0,
@@ -294,17 +300,7 @@ pub fn draw_main_toolbar(
                 ui,
                 "tb_more_measure",
                 "Más mediciones (Polilongitud, Volumen, Ángulo, Radio, Diámetro, Recorte, Viewport, Espacio, Búsqueda visual)",
-                &[
-                    ActiveTool::MeasurePolylength,
-                    ActiveTool::MeasureVolume,
-                    ActiveTool::MeasureAngle,
-                    ActiveTool::MeasureRadius,
-                    ActiveTool::MeasureDiameter,
-                    ActiveTool::CutoutPoly,
-                    ActiveTool::ViewportRegion,
-                    ActiveTool::Space,
-                    ActiveTool::VisualSearch,
-                ],
+                &tools[shown..],
                 active_tool,
                 has_doc,
                 theme,

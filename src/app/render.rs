@@ -6,6 +6,7 @@ impl RedBimApp {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == doc_id) {
             tab.render_revision += 1;
             tab.search_ready = false;
+            tab.ocr_pages.clear();
             tab.search_text_by_page.iter_mut().for_each(String::clear);
             let revision = tab.render_revision;
             let source = Arc::clone(&tab.raw_pdf_bytes);
@@ -55,7 +56,11 @@ impl RedBimApp {
                 generation: self.generation_counter,
             });
         }
-        if self.requested_snaps.insert((doc_id, page_index)) {
+        // Prefetch the neighbor's preview, but defer geometry extraction until visible.
+        if self.visible_pages.is_some_and(|v| {
+            v.document == doc_id && (v.primary == page_index || v.secondary == Some(page_index))
+        }) && self.requested_snaps.insert((doc_id, page_index))
+        {
             self.worker
                 .send(RenderCommand::ExtractSnap { doc_id, page_index });
         }

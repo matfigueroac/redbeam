@@ -1185,14 +1185,7 @@ pub fn draw_active_modal(
                             )
                             .clicked()
                         {
-                            if let Some(idx) = tab_idx {
-                                actions.push(UiAction::SelectTab(*idx));
-                                actions.push(UiAction::SaveDocument);
-                                actions.push(UiAction::ForceCloseTab(*idx));
-                            } else {
-                                actions.push(UiAction::SaveDocument);
-                                actions.push(UiAction::ForceExitApp);
-                            }
+                            actions.push(UiAction::SaveAndClose(*tab_idx));
                             close_clicked = true;
                         }
                         if ui

@@ -19,11 +19,13 @@ pub struct SearchPanel {
     results: SearchResults,
     scope: Scope,
     current: Option<usize>,
+    last: Option<(uuid::Uuid, u64, u64, u64, bool, String)>,
 }
 
 impl SearchPanel {
     pub fn clear_results(&mut self) {
         self.results = SearchResults::default();
+        self.last = None;
         self.current = None;
     }
 
@@ -113,6 +115,21 @@ pub fn draw_search_panel(
             field.response.request_focus();
         }
     });
+    ui.horizontal_wrapped(|ui| {
+        ui.strong("OCR");
+        for (label, all_pages) in [("Lámina", false), ("Todo el PDF", true)] {
+            if ui.button(label).on_hover_text("Reconocer texto de escaneos en este equipo. Válido hasta cerrar o modificar el PDF.").clicked() {
+                search.scope = Scope::All;
+                actions.push(UiAction::RecognizeText { all_pages });
+            }
+        }
+    });
+    if !tab.ocr_pages.is_empty() {
+        ui.small(format!(
+            "OCR local · {} láminas procesadas",
+            tab.ocr_pages.len()
+        ));
+    }
     if search.query.trim().is_empty() {
         search.clear_results();
         search.scope = Scope::All;
@@ -121,7 +138,30 @@ pub fn draw_search_panel(
         return;
     }
 
-    let changed = search.results.refresh(tab, &search.query);
+    // Repainting a search panel must not involve visiting thousands of markups.
+    let changed = if search
+        .last
+        .as_ref()
+        .is_some_and(|(id, edit, render, ocr, ready, query)| {
+            *id == tab.id
+                && *edit == tab.edit_revision
+                && *render == tab.render_revision
+                && *ocr == tab.ocr_revision
+                && *ready == tab.search_ready
+                && query == &search.query
+        }) {
+        false
+    } else {
+        search.last = Some((
+            tab.id,
+            tab.edit_revision,
+            tab.render_revision,
+            tab.ocr_revision,
+            tab.search_ready,
+            search.query.clone(),
+        ));
+        search.results.refresh(tab, &search.query)
+    };
     let old_scope = search.scope;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 3.;

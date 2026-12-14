@@ -21,8 +21,7 @@ fn csv_escape(field: &str, delim: char) -> String {
 /// Neutralizes spreadsheet formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`) on user text columns.
 fn csv_escape_text(field: &str, delim: char) -> String {
     let trimmed = field.trim_start();
-    let needs_prefix = trimmed.starts_with(['=', '+', '-', '@'])
-        || field.starts_with(['\t', '\r']);
+    let needs_prefix = trimmed.starts_with(['=', '+', '-', '@']) || field.starts_with(['\t', '\r']);
     if needs_prefix {
         let safe = format!("'{field}");
         csv_escape(&safe, delim)
@@ -86,10 +85,18 @@ pub fn export_markups_csv(tab: &DocumentTab, delimiter: CsvDelimiter) -> String 
         let metrics = m.compute_metrics(&page.scale, &page.viewports);
         let eff_scale = resolve_scale_at(&page.scale, &page.viewports, m.anchor_point());
         let opts = m.measurement_opts();
-        let len_unit = opts.and_then(|o| o.length_unit_override).unwrap_or(eff_scale.display_unit);
-        let area_unit = opts.and_then(|o| o.area_unit_override).unwrap_or(eff_scale.area_unit);
-        let vol_unit = opts.and_then(|o| o.volume_unit_override).unwrap_or(eff_scale.volume_unit);
-        let prec = opts.and_then(|o| o.precision_override).unwrap_or(eff_scale.precision);
+        let len_unit = opts
+            .and_then(|o| o.length_unit_override)
+            .unwrap_or(eff_scale.display_unit);
+        let area_unit = opts
+            .and_then(|o| o.area_unit_override)
+            .unwrap_or(eff_scale.area_unit);
+        let vol_unit = opts
+            .and_then(|o| o.volume_unit_override)
+            .unwrap_or(eff_scale.volume_unit);
+        let prec = opts
+            .and_then(|o| o.precision_override)
+            .unwrap_or(eff_scale.precision);
 
         let len_s = metrics
             .length_m
@@ -130,10 +137,7 @@ pub fn export_markups_csv(tab: &DocumentTab, delimiter: CsvDelimiter) -> String 
             .angle_deg
             .map(|deg| format!("{deg:.1}°"))
             .unwrap_or_default();
-        let unit_cost_s = m
-            .unit_cost
-            .map(|u| format!("{u:.2}"))
-            .unwrap_or_default();
+        let unit_cost_s = m.unit_cost.map(|u| format!("{u:.2}")).unwrap_or_default();
         let total_cost_s = m
             .cost_from_metrics(&page.scale, &page.viewports, &metrics)
             .map(|c| {
@@ -225,9 +229,9 @@ pub fn export_markups_csv(tab: &DocumentTab, delimiter: CsvDelimiter) -> String 
             if col.kind.include_in_totals() {
                 let dec = match &col.kind {
                     crate::model::custom_columns::CustomColumnKind::Number { decimals, .. }
-                    | crate::model::custom_columns::CustomColumnKind::Formula { decimals, .. } => {
-                        *decimals
-                    }
+                    | crate::model::custom_columns::CustomColumnKind::Formula {
+                        decimals, ..
+                    } => *decimals,
                     _ => 2,
                 };
                 tot_row.push(format!("{:.dec$}", custom_totals[ci]));

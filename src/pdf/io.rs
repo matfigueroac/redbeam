@@ -108,7 +108,9 @@ pub fn open_demo_chile_document() -> Result<DocumentTab, String> {
 pub fn open_pdf_file(path: &Path) -> Result<DocumentTab, String> {
     let bytes = std::fs::read(path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => format!("No se encontró el PDF: {}", path.display()),
-        std::io::ErrorKind::PermissionDenied => format!("Sin permiso para leer: {}", path.display()),
+        std::io::ErrorKind::PermissionDenied => {
+            format!("Sin permiso para leer: {}", path.display())
+        }
         _ => format!("No se pudo leer {}: {e}", path.display()),
     })?;
     let title = path
@@ -125,7 +127,8 @@ pub fn open_pdf_from_bytes(
     raw_bytes: impl Into<Arc<Vec<u8>>>,
 ) -> Result<DocumentTab, String> {
     let raw_bytes = raw_bytes.into();
-    let hayro_pdf = Pdf::new(Arc::clone(&raw_bytes)).map_err(|e| format!("Error al abrir PDF: {e:?}"))?;
+    let hayro_pdf =
+        Pdf::new(Arc::clone(&raw_bytes)).map_err(|e| format!("Error al abrir PDF: {e:?}"))?;
     let mut pages = Vec::new();
     for (idx, hp) in hayro_pdf.pages().iter().enumerate() {
         let (w, h) = hp.render_dimensions();
@@ -435,7 +438,11 @@ fn read_page_viewports(
             if let Ok(x_obj) = m_dict.get(b"X") {
                 let x_arr = match x_obj {
                     Object::Array(a) => Some(a.as_slice()),
-                    Object::Reference(id) => doc.get_object(*id).ok().and_then(|o| o.as_array().ok()).map(|v| v.as_slice()),
+                    Object::Reference(id) => doc
+                        .get_object(*id)
+                        .ok()
+                        .and_then(|o| o.as_array().ok())
+                        .map(|v| v.as_slice()),
                     _ => None,
                 };
                 if let Some(first_nf) = x_arr.and_then(|a| a.first()) {
@@ -599,7 +606,10 @@ fn import_pdf_annotation(
 ) -> Option<Markup> {
     let subtype = dict.get(b"Subtype").ok()?.as_name().ok()?;
     let rect = read_rect_pdf(dict, page_h)?;
-    let contents = dict.get(b"Contents").map(decode_pdf_string).unwrap_or_default();
+    let contents = dict
+        .get(b"Contents")
+        .map(decode_pdf_string)
+        .unwrap_or_default();
     let subj = dict
         .get(b"Subj")
         .map(decode_pdf_string)
@@ -622,9 +632,7 @@ fn import_pdf_annotation(
     }
 
     let kind = match subtype {
-        b"Text" => MarkupKind::Note {
-            pos: rect.center(),
-        },
+        b"Text" => MarkupKind::Note { pos: rect.center() },
         b"FreeText" => {
             if let Ok(cl) = dict.get(b"CL").and_then(|o| o.as_array())
                 && cl.len() >= 4
@@ -676,10 +684,7 @@ fn import_pdf_annotation(
                 .get(b"LE")
                 .ok()
                 .and_then(|o| o.as_array().ok())
-                .is_some_and(|arr| {
-                    arr.iter()
-                        .any(|x| x.as_name().is_ok_and(|n| n != b"None"))
-                });
+                .is_some_and(|arr| arr.iter().any(|x| x.as_name().is_ok_and(|n| n != b"None")));
             if has_arrow {
                 style.end_end = LineEnd::ClosedArrow;
                 MarkupKind::Arrow { start: p1, end: p2 }
@@ -726,8 +731,7 @@ fn import_pdf_annotation(
                 if let Ok(coords) = s_obj.as_array() {
                     let mut pts = Vec::new();
                     for pair in coords.as_chunks::<2>().0 {
-                        if let (Some(x), Some(y)) = (read_number(&pair[0]), read_number(&pair[1]))
-                        {
+                        if let (Some(x), Some(y)) = (read_number(&pair[0]), read_number(&pair[1])) {
                             pts.push(Point2::new(x, page_h - y));
                         }
                     }
@@ -792,8 +796,8 @@ pub fn save_pdf_file(tab: &DocumentTab, path: &Path) -> Result<Vec<u8>, String> 
 }
 
 pub fn save_pdf_to_bytes(tab: &DocumentTab) -> Result<Vec<u8>, String> {
-    let mut doc =
-        Document::load_mem(&tab.raw_pdf_bytes).map_err(|e| format!("Error al procesar PDF: {e}"))?;
+    let mut doc = Document::load_mem(&tab.raw_pdf_bytes)
+        .map_err(|e| format!("Error al procesar PDF: {e}"))?;
     let pages = doc.get_pages();
     let ap_res = crate::pdf::flatten::PdfOverlayResources::create(&mut doc);
     let markups_by_page = tab.markups_by_page();
@@ -848,8 +852,12 @@ pub fn save_pdf_to_bytes(tab: &DocumentTab) -> Result<Vec<u8>, String> {
         if page_model.scale.is_set {
             let measure = build_measure_dict(&page_model.scale);
             let m_id = doc.add_object(measure);
-            let [bx0, by0, bx1, by1] = page_model
-                .page_rect_to_pdf_rect(Rect2::from_xywh(0.0, 0.0, page_model.width_pt, page_model.height_pt));
+            let [bx0, by0, bx1, by1] = page_model.page_rect_to_pdf_rect(Rect2::from_xywh(
+                0.0,
+                0.0,
+                page_model.width_pt,
+                page_model.height_pt,
+            ));
             let vp_dict = dictionary! {
                 "Type" => "Viewport",
                 "Name" => pdf_utf16_string(&page_model.display_label()),
@@ -1050,9 +1058,16 @@ fn markup_to_pdf_annot(
                     (page_h - anchor.y).into(),
                 ],
             );
-            d.set("LE", Object::Name(m.style.end_end.pdf_name().as_bytes().to_vec()));
+            d.set(
+                "LE",
+                Object::Name(m.style.end_end.pdf_name().as_bytes().to_vec()),
+            );
         }
-        MarkupKind::Cloud { points, .. } | MarkupKind::CloudPlus { cloud_points: points, .. } => {
+        MarkupKind::Cloud { points, .. }
+        | MarkupKind::CloudPlus {
+            cloud_points: points,
+            ..
+        } => {
             d.set("Subtype", "Polygon");
             d.set("BE", dictionary! { "S" => "C", "I" => 1.0 });
             let mut verts = Vec::with_capacity(points.len() * 2);
@@ -1284,8 +1299,16 @@ pub fn insert_blank_page_in_doc(
     height_pt: f64,
 ) -> Result<(), String> {
     let mut doc = Document::load_mem(&tab.raw_pdf_bytes).map_err(|e| e.to_string())?;
-    let catalog_id = doc.trailer.get(b"Root").and_then(|o| o.as_reference()).map_err(|e| e.to_string())?;
-    let pages_id = doc.get_dictionary(catalog_id).and_then(|d| d.get(b"Pages")).and_then(|o| o.as_reference()).map_err(|e| e.to_string())?;
+    let catalog_id = doc
+        .trailer
+        .get(b"Root")
+        .and_then(|o| o.as_reference())
+        .map_err(|e| e.to_string())?;
+    let pages_id = doc
+        .get_dictionary(catalog_id)
+        .and_then(|d| d.get(b"Pages"))
+        .and_then(|o| o.as_reference())
+        .map_err(|e| e.to_string())?;
 
     let content_id = doc.add_object(Stream::new(dictionary! {}, Vec::new()));
     let new_page_id = doc.add_object(dictionary! {
@@ -1305,7 +1328,10 @@ pub fn insert_blank_page_in_doc(
     }
     let idx = insert_at.min(existing_ids.len());
     existing_ids.insert(idx, new_page_id);
-    let kids: Vec<Object> = existing_ids.iter().map(|&id| Object::Reference(id)).collect();
+    let kids: Vec<Object> = existing_ids
+        .iter()
+        .map(|&id| Object::Reference(id))
+        .collect();
     for &pid in &existing_ids {
         if let Ok(d) = doc.get_dictionary_mut(pid) {
             d.set("Parent", pages_id);
@@ -1522,14 +1548,22 @@ fn materialize_page_dict(doc: &Document, page_id: ObjectId) -> Option<Dictionary
         let Ok(pdict) = doc.get_dictionary(pid) else {
             break;
         };
-        for key in [&b"MediaBox"[..], &b"CropBox"[..], &b"Rotate"[..], &b"Resources"[..]] {
+        for key in [
+            &b"MediaBox"[..],
+            &b"CropBox"[..],
+            &b"Rotate"[..],
+            &b"Resources"[..],
+        ] {
             if !page_dict.has(key)
                 && let Ok(val) = pdict.get(key)
             {
                 page_dict.set(key, val.clone());
             }
         }
-        cur_parent = pdict.get(b"Parent").ok().and_then(|o| o.as_reference().ok());
+        cur_parent = pdict
+            .get(b"Parent")
+            .ok()
+            .and_then(|o| o.as_reference().ok());
     }
     Some(page_dict)
 }
@@ -1601,8 +1635,8 @@ fn combine_pdf_documents(
 
 pub fn combine_pdf_files(paths: &[std::path::PathBuf]) -> Result<Vec<u8>, String> {
     combine_pdf_documents(paths.iter().map(|path| {
-        let bytes = std::fs::read(path)
-            .map_err(|e| format!("Error leyendo {}: {e}", path.display()))?;
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("Error leyendo {}: {e}", path.display()))?;
         Document::load_mem(&bytes).map_err(|e| format!("Error leyendo {}: {e}", path.display()))
     }))
 }
@@ -1740,7 +1774,10 @@ pub fn replace_page_content_in_doc(
             let (w, h) = p.render_dimensions();
             (w as f64, h as f64)
         })
-        .unwrap_or((tab.pages[target_page].width_pt, tab.pages[target_page].height_pt));
+        .unwrap_or((
+            tab.pages[target_page].width_pt,
+            tab.pages[target_page].height_pt,
+        ));
     let new_box_rot = read_page_box_and_rotation(&src, src_page_id);
 
     // Renumber source objects above dst.max_id and import them into dst
@@ -1789,7 +1826,10 @@ pub fn replace_page_content_in_doc(
             d.set("Parent", pages_id);
         }
     }
-    let kids: Vec<Object> = dst_page_ids.iter().map(|&id| Object::Reference(id)).collect();
+    let kids: Vec<Object> = dst_page_ids
+        .iter()
+        .map(|&id| Object::Reference(id))
+        .collect();
     if let Ok(pages_dict) = dst.get_dictionary_mut(pages_id) {
         pages_dict.set("Kids", kids);
         pages_dict.set("Count", dst_page_ids.len() as i64);
@@ -1855,7 +1895,9 @@ mod scale_detection_tests {
     fn uses_pdf_text_per_sheet_and_keeps_existing_calibration() {
         let bytes = generate_demo_chile_pdf();
         let doc = Document::load_mem(&bytes).unwrap();
-        let text_by_page: Vec<_> = (1..=3).map(|num| doc.extract_text(&[num]).unwrap()).collect();
+        let text_by_page: Vec<_> = (1..=3)
+            .map(|num| doc.extract_text(&[num]).unwrap())
+            .collect();
         let mut tab = open_pdf_from_bytes("demo.pdf", None, bytes).unwrap();
         tab.pages[2].scale = PageScale::from_metric_ratio(75.0);
 

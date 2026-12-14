@@ -1022,7 +1022,12 @@ impl ToolChest {
             items: vec![
                 stamp_item("APROBADO", "APROBADO", "Revisión técnica conforme", green),
                 stamp_item("RECHAZADO", "RECHAZADO", "Corregir observaciones", red),
-                stamp_item("PRELIMINAR", "PRELIMINAR", "No apto para construcción", amber),
+                stamp_item(
+                    "PRELIMINAR",
+                    "PRELIMINAR",
+                    "No apto para construcción",
+                    amber,
+                ),
                 stamp_item(
                     "PARA CONSTRUCCIÓN",
                     "PARA CONSTRUCCIÓN",

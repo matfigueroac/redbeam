@@ -60,6 +60,7 @@ pub enum UiAction {
     OpenDemoChile,
     SaveDocument,
     SaveDocumentAs,
+    SaveAndClose(Option<usize>),
     ExportFlattenedPdf,
     FlattenInPlace {
         recoverable: bool,
@@ -154,6 +155,9 @@ pub enum UiAction {
     JumpToSearchMarkup(Uuid),
     LocateTextMarkup(Uuid),
     JumpToPageText(usize),
+    RecognizeText {
+        all_pages: bool,
+    },
 
     ToggleSplitVertical,
     ToggleSplitHorizontal,

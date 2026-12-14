@@ -64,7 +64,9 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     };
     let path = args.next().expect("ruta PNG");
-    let size = if mode.ends_with("compacto") {
+    let size = if mode == "ocr" {
+        [740., 470.]
+    } else if mode.ends_with("compacto") {
         [960., 620.]
     } else {
         [1440., 880.]
@@ -108,6 +110,7 @@ fn main() -> eframe::Result<()> {
                 }
                 "marcas" | "marcas-compacto" => app.panels.markups_open = true,
                 "notas" => app.right_tab = RightPanelTab::Notes,
+                "ocr" => app.right_tab = RightPanelTab::Search,
                 "medir" => {}
                 _ => {
                     tab.selected_ids = tab.markups.iter().take(2).map(|m| m.id).collect();

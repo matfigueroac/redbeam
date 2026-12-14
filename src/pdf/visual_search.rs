@@ -71,11 +71,7 @@ impl GrayImage {
                 }
             }
         }
-        Self {
-            w: nw,
-            h: nh,
-            data,
-        }
+        Self { w: nw, h: nh, data }
     }
 
     fn crop(&self, x0: usize, y0: usize, cw: usize, ch: usize) -> Self {
@@ -84,11 +80,7 @@ impl GrayImage {
             let row = y * self.w;
             data.extend_from_slice(&self.data[(row + x0)..(row + x0 + cw)]);
         }
-        Self {
-            w: cw,
-            h: ch,
-            data,
-        }
+        Self { w: cw, h: ch, data }
     }
 
     fn rotate_90_cw(&self) -> Self {
@@ -102,11 +94,7 @@ impl GrayImage {
                 data[ny * nw + nx] = self.data[y * self.w + x];
             }
         }
-        Self {
-            w: nw,
-            h: nh,
-            data,
-        }
+        Self { w: nw, h: nh, data }
     }
 }
 
@@ -257,22 +245,30 @@ pub fn run_visual_search_on_image(
 ) -> Result<VisualSearchResult, String> {
     let gray = GrayImage::from_rgba(rendered);
     if gray.w < 16 || gray.h < 16 {
-        return Err("La imagen de la página es demasiado pequeña para búsqueda visual.".to_string());
+        return Err(
+            "La imagen de la página es demasiado pequeña para búsqueda visual.".to_string(),
+        );
     }
     let sx = gray.w as f64 / page_w_pt.max(1.0);
     let sy = gray.h as f64 / page_h_pt.max(1.0);
 
-    let x0 = ((template_rect_pt.min_x * sx).floor() as isize).clamp(0, gray.w as isize - 1) as usize;
-    let y0 = ((template_rect_pt.min_y * sy).floor() as isize).clamp(0, gray.h as isize - 1) as usize;
+    let x0 =
+        ((template_rect_pt.min_x * sx).floor() as isize).clamp(0, gray.w as isize - 1) as usize;
+    let y0 =
+        ((template_rect_pt.min_y * sy).floor() as isize).clamp(0, gray.h as isize - 1) as usize;
     let x1 = ((template_rect_pt.max_x * sx).ceil() as isize).clamp(0, gray.w as isize) as usize;
     let y1 = ((template_rect_pt.max_y * sy).ceil() as isize).clamp(0, gray.h as isize) as usize;
     let tw = x1.saturating_sub(x0);
     let th = y1.saturating_sub(y0);
     if tw < 5 || th < 5 {
-        return Err("El recorte seleccionado es muy pequeño; seleccione un símbolo completo.".to_string());
+        return Err(
+            "El recorte seleccionado es muy pequeño; seleccione un símbolo completo.".to_string(),
+        );
     }
     if tw > gray.w / 2 || th > gray.h / 2 {
-        return Err("El recorte seleccionado es demasiado grande para búsqueda de símbolos.".to_string());
+        return Err(
+            "El recorte seleccionado es demasiado grande para búsqueda de símbolos.".to_string(),
+        );
     }
 
     let base_tpl = gray.crop(x0, y0, tw, th);
@@ -352,12 +348,7 @@ pub fn run_visual_search_on_image(
                         }
                         if best_sc >= min_score {
                             raw_hits.push((
-                                best_xy.0,
-                                best_xy.1,
-                                full_tpl.w,
-                                full_tpl.h,
-                                best_sc,
-                                *rot_deg,
+                                best_xy.0, best_xy.1, full_tpl.w, full_tpl.h, best_sc, *rot_deg,
                             ));
                         }
                     }
@@ -425,7 +416,8 @@ mod tests {
             for dy in -8isize..=8 {
                 for dx in -8isize..=8 {
                     let on_ring = dx * dx + dy * dy >= 42 && dx * dx + dy * dy <= 68;
-                    let on_cross = (dx.abs() <= 1 && dy.abs() <= 6) || (dy.abs() <= 1 && dx.abs() <= 6);
+                    let on_cross =
+                        (dx.abs() <= 1 && dy.abs() <= 6) || (dy.abs() <= 1 && dx.abs() <= 6);
                     if on_ring || on_cross {
                         let px = (cx as isize + dx) as usize;
                         let py = (cy as isize + dy) as usize;
@@ -450,7 +442,12 @@ mod tests {
         let tpl = Rect2::from_xywh(28.0, 28.0, 24.0, 24.0);
         let res = run_visual_search_on_image(&img, 0, 240.0, 180.0, tpl, 0.78, false)
             .expect("visual search");
-        assert_eq!(res.matches.len(), 4, "expected 4 exact symbol matches, got {:?}", res.matches);
+        assert_eq!(
+            res.matches.len(),
+            4,
+            "expected 4 exact symbol matches, got {:?}",
+            res.matches
+        );
         for &(cx, cy) in &centers {
             assert!(
                 res.matches.iter().any(|m| {

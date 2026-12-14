@@ -45,7 +45,9 @@ pub fn compare_pdf_pages(
     let w = img_a.width;
     let h = img_a.height;
     if w == 0 || h == 0 || img_b.width == 0 || img_b.height == 0 {
-        return Err("La página seleccionada no contiene píxeles válidos para comparar.".to_string());
+        return Err(
+            "La página seleccionada no contiene píxeles válidos para comparar.".to_string(),
+        );
     }
     let mut rgb = vec![255u8; w * h * 3];
 
@@ -56,16 +58,17 @@ pub fn compare_pdf_pages(
     let mut added_pixels = 0usize;
     let mut removed_pixels = 0usize;
 
-    let sample_rgb = |img: &crate::pdf::renderer::RgbaImageData, x: usize, y: usize| -> (u8, u8, u8) {
-        let sx = (x * img.width / w.max(1)).min(img.width.saturating_sub(1));
-        let sy = (y * img.height / h.max(1)).min(img.height.saturating_sub(1));
-        let off = (sy * img.width + sx) * 4;
-        (
-            img.premul_rgba[off],
-            img.premul_rgba[off + 1],
-            img.premul_rgba[off + 2],
-        )
-    };
+    let sample_rgb =
+        |img: &crate::pdf::renderer::RgbaImageData, x: usize, y: usize| -> (u8, u8, u8) {
+            let sx = (x * img.width / w.max(1)).min(img.width.saturating_sub(1));
+            let sy = (y * img.height / h.max(1)).min(img.height.saturating_sub(1));
+            let off = (sy * img.width + sx) * 4;
+            (
+                img.premul_rgba[off],
+                img.premul_rgba[off + 1],
+                img.premul_rgba[off + 2],
+            )
+        };
 
     for y in 0..h {
         for x in 0..w {
@@ -151,7 +154,8 @@ pub fn compare_pdf_pages(
             let y0 = (min_cy * cell_px) as f64 / h as f64 * h_pt;
             let x1 = (((max_cx + 1) * cell_px).min(w)) as f64 / w as f64 * w_pt;
             let y1 = (((max_cy + 1) * cell_px).min(h)) as f64 / h as f64 * h_pt;
-            regions_pt.push(Rect2::from_min_max(Point2::new(x0, y0), Point2::new(x1, y1)).expand(6.0));
+            regions_pt
+                .push(Rect2::from_min_max(Point2::new(x0, y0), Point2::new(x1, y1)).expand(6.0));
         }
     }
 

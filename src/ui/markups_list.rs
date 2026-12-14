@@ -34,6 +34,19 @@ struct ListKey {
     ascending: bool,
 }
 
+impl ListKey {
+    fn refines(&self, old: &Self) -> bool {
+        self.document == old.document
+            && self.edit_revision == old.edit_revision
+            && self.render_revision == old.render_revision
+            && self.sort == old.sort
+            && self.ascending == old.ascending
+            && self.status == old.status
+            && self.page_filter == old.page_filter
+            && self.query.starts_with(&old.query)
+    }
+}
+
 #[derive(Debug)]
 pub struct MarkupsListState {
     pub filter_text: String,
@@ -151,7 +164,10 @@ pub fn draw_markups_list_panel(
         .as_ref()
         .is_none_or(|(previous, _)| *previous != key)
     {
-        let table = state.row_cache.project(tab, &key);
+        let table = match &state.table {
+            Some((old, previous)) if key.refines(old) => previous.narrow(&key.query),
+            _ => state.row_cache.project(tab, &key),
+        };
         state.table = Some((key, table));
     }
     let (_, table) = state.table.as_ref().expect("prepared markups table");
@@ -489,6 +505,12 @@ mod tests {
         tab.push_undo();
         tab.markups[0].subject = "Revisión de cimentaciones".into();
         state.filter_text = "cimentaciones".into();
+        draw(&mut tab, &mut state);
+        assert_eq!(state.table.as_ref().unwrap().1.rows.len(), 1);
+        state.filter_text.push('x');
+        draw(&mut tab, &mut state);
+        assert!(state.table.as_ref().unwrap().1.rows.is_empty());
+        state.filter_text.pop();
         draw(&mut tab, &mut state);
         assert_eq!(state.table.as_ref().unwrap().1.rows.len(), 1);
         assert!(tab.undo());

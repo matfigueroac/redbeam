@@ -63,9 +63,7 @@ pub fn markup_bounds(m: &Markup) -> Rect2 {
         }
         MarkupKind::Cloud { points, .. } => {
             let bulge = (m.style.cloud_arc_size as f64).clamp(6.0, 64.0) * 0.45;
-            Rect2::from_points(points)
-                .unwrap_or_default()
-                .expand(bulge)
+            Rect2::from_points(points).unwrap_or_default().expand(bulge)
         }
         MarkupKind::Polyline { points }
         | MarkupKind::Polygon { points }
@@ -180,7 +178,13 @@ pub fn hit_test_markup(m: &Markup, pt: Point2, tol_pt: f64) -> bool {
         } => {
             let ctr = crate::geometry::math::polygon_centroid(cloud_points);
             box_rect.expand(tol_pt).contains(pt)
-                || hit_polygon_outline_or_fill(cloud_points, &[], pt, tol_pt, m.style.fill_color.is_some())
+                || hit_polygon_outline_or_fill(
+                    cloud_points,
+                    &[],
+                    pt,
+                    tol_pt,
+                    m.style.fill_color.is_some(),
+                )
                 || dist_point_to_segment(pt, ctr, *knee) <= tol_pt
                 || dist_point_to_segment(pt, *knee, box_rect_anchor(*box_rect, *knee)) <= tol_pt
         }
@@ -209,12 +213,14 @@ pub fn hit_test_markup(m: &Markup, pt: Point2, tol_pt: f64) -> bool {
                 || dist_point_to_segment(pt, *start, *end) <= tol_pt
                 || pt.dist(pill_mid) <= (tol_pt * 2.5).max(16.0)
         }
-        MarkupKind::Polyline { points } | MarkupKind::MeasurePolylength { points, .. } => {
-            points.windows(2).any(|w| dist_point_to_segment(pt, w[0], w[1]) <= tol_pt)
-        }
+        MarkupKind::Polyline { points } | MarkupKind::MeasurePolylength { points, .. } => points
+            .windows(2)
+            .any(|w| dist_point_to_segment(pt, w[0], w[1]) <= tol_pt),
         MarkupKind::Arc { start, mid, end } => {
             let samples = crate::geometry::math::sample_three_point_arc(*start, *mid, *end, 16);
-            samples.windows(2).any(|w| dist_point_to_segment(pt, w[0], w[1]) <= tol_pt)
+            samples
+                .windows(2)
+                .any(|w| dist_point_to_segment(pt, w[0], w[1]) <= tol_pt)
         }
         MarkupKind::Rectangle { rect } | MarkupKind::SketchRect { rect, .. } => {
             if m.style.fill_color.is_some() {
@@ -242,7 +248,9 @@ pub fn hit_test_markup(m: &Markup, pt: Point2, tol_pt: f64) -> bool {
             if *closed {
                 hit_polygon_outline_or_fill(points, &[], pt, tol_pt, false)
             } else {
-                points.windows(2).any(|w| dist_point_to_segment(pt, w[0], w[1]) <= tol_pt)
+                points
+                    .windows(2)
+                    .any(|w| dist_point_to_segment(pt, w[0], w[1]) <= tol_pt)
             }
         }
         MarkupKind::MeasureArea {
@@ -379,7 +387,9 @@ pub fn list_handles(m: &Markup) -> Vec<(HandleKind, Point2)> {
         }
         MarkupKind::Line { start, end }
         | MarkupKind::Arrow { start, end }
-        | MarkupKind::MeasureDiameter { p1: start, p2: end, .. } => {
+        | MarkupKind::MeasureDiameter {
+            p1: start, p2: end, ..
+        } => {
             out.push((HandleKind::LineStart, *start));
             out.push((HandleKind::LineEnd, *end));
         }
@@ -393,10 +403,7 @@ pub fn list_handles(m: &Markup) -> Vec<(HandleKind, Point2)> {
             out.push((HandleKind::LineEnd, *end));
             let (da, db, _) = dimension_offset_segment(*start, *end, *offset_pt);
             // Place the offset handle at 25% along the dimension line so it never obscures the centered caption pill
-            let handle_pt = Point2::new(
-                da.x + (db.x - da.x) * 0.25,
-                da.y + (db.y - da.y) * 0.25,
-            );
+            let handle_pt = Point2::new(da.x + (db.x - da.x) * 0.25, da.y + (db.y - da.y) * 0.25);
             out.push((HandleKind::MeasureOffset, handle_pt));
         }
         MarkupKind::Arc { start, mid, end } => {
@@ -404,7 +411,10 @@ pub fn list_handles(m: &Markup) -> Vec<(HandleKind, Point2)> {
             out.push((HandleKind::ArcMid, *mid));
             out.push((HandleKind::LineEnd, *end));
         }
-        MarkupKind::Cloud { points, is_rect: true } if points.len() == 4 => {
+        MarkupKind::Cloud {
+            points,
+            is_rect: true,
+        } if points.len() == 4 => {
             for (i, p) in points.iter().enumerate() {
                 out.push((HandleKind::CloudCorner(i), *p));
             }
@@ -494,8 +504,15 @@ pub fn apply_handle_drag(m: &mut Markup, handle: HandleKind, new_pt: Point2, fre
     m.modified_at = chrono::Utc::now();
     match (&mut m.kind, handle) {
         (
-            MarkupKind::Cloud { points, is_rect: true }
-            | MarkupKind::CloudPlus { cloud_points: points, is_rect: true, .. },
+            MarkupKind::Cloud {
+                points,
+                is_rect: true,
+            }
+            | MarkupKind::CloudPlus {
+                cloud_points: points,
+                is_rect: true,
+                ..
+            },
             HandleKind::CloudCorner(i),
         ) if points.len() == 4 && i < 4 => {
             if free_corner {
@@ -520,7 +537,7 @@ pub fn apply_handle_drag(m: &mut Markup, handle: HandleKind, new_pt: Point2, fre
             | MarkupKind::Stamp { rect, .. }
             | MarkupKind::Image { rect, .. }
             | MarkupKind::Hyperlink { rect, .. }
-        | MarkupKind::Redaction { rect, .. }
+            | MarkupKind::Redaction { rect, .. }
             | MarkupKind::SketchRect { rect, .. },
             HandleKind::RectCorner(corner),
         ) => {
@@ -540,8 +557,18 @@ pub fn apply_handle_drag(m: &mut Markup, handle: HandleKind, new_pt: Point2, fre
             HandleKind::CalloutBoxCorner(c) => {
                 *knee = callout_landing(*box_rect, *knee).0;
                 let opposite = box_rect.corners()[(c + 2) % 4];
-                let y = if c < 2 { new_pt.y.min(knee.y) } else { new_pt.y.max(knee.y) };
-                *box_rect = rect_from_corner_with_minimum(c, opposite, Point2::new(new_pt.x, y), 54.0, 22.0);
+                let y = if c < 2 {
+                    new_pt.y.min(knee.y)
+                } else {
+                    new_pt.y.max(knee.y)
+                };
+                *box_rect = rect_from_corner_with_minimum(
+                    c,
+                    opposite,
+                    Point2::new(new_pt.x, y),
+                    54.0,
+                    22.0,
+                );
             }
             _ => {}
         },
@@ -563,9 +590,7 @@ pub fn apply_handle_drag(m: &mut Markup, handle: HandleKind, new_pt: Point2, fre
             MarkupKind::Line { start, end }
             | MarkupKind::Arrow { start, end }
             | MarkupKind::MeasureDiameter {
-                p1: start,
-                p2: end,
-                ..
+                p1: start, p2: end, ..
             },
             h,
         ) => match h {
@@ -624,9 +649,7 @@ pub fn apply_handle_drag(m: &mut Markup, handle: HandleKind, new_pt: Point2, fre
             h,
         ) => match h {
             HandleKind::PointIndex(i) if i < points.len() => points[i] = new_pt,
-            HandleKind::CutoutPoint(ci, pi)
-                if ci < cutouts.len() && pi < cutouts[ci].len() =>
-            {
+            HandleKind::CutoutPoint(ci, pi) if ci < cutouts.len() && pi < cutouts[ci].len() => {
                 cutouts[ci][pi] = new_pt;
             }
             _ => {}
@@ -757,7 +780,9 @@ pub fn translate_markup(m: &mut Markup, delta: Point2) {
         MarkupKind::Line { start, end }
         | MarkupKind::Arrow { start, end }
         | MarkupKind::MeasureLength { start, end, .. }
-        | MarkupKind::MeasureDiameter { p1: start, p2: end, .. } => {
+        | MarkupKind::MeasureDiameter {
+            p1: start, p2: end, ..
+        } => {
             *start = *start + delta;
             *end = *end + delta;
         }
@@ -798,7 +823,7 @@ pub fn translate_markup(m: &mut Markup, delta: Point2) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::markup::{MarkupStyle};
+    use crate::model::markup::MarkupStyle;
 
     #[test]
     fn hit_test_and_drag_callout_work() {
@@ -829,20 +854,34 @@ mod tests {
     #[test]
     fn rectangular_cloud_resizes_as_one_shape_and_allows_free_editing() {
         let rect = Rect2::from_xywh(10.0, 20.0, 90.0, 60.0);
-        let mut markup = Markup::new(0, "Nube", "Autor", MarkupStyle::default(), MarkupKind::Cloud {
-            points: rect.corners().to_vec(),
-            is_rect: true,
-        });
+        let mut markup = Markup::new(
+            0,
+            "Nube",
+            "Autor",
+            MarkupStyle::default(),
+            MarkupKind::Cloud {
+                points: rect.corners().to_vec(),
+                is_rect: true,
+            },
+        );
         let corner = HandleKind::CloudCorner(0);
         assert_eq!(hit_test_handle(&markup, rect.min(), 1.0), Some(corner));
         let moved = Point2::new(30.0, 40.0);
         apply_handle_drag(&mut markup, corner, moved, true);
         let mut expected = rect.corners();
         expected[0] = moved;
-        assert_eq!(list_handles(&markup).into_iter().map(|(_, p)| p).collect::<Vec<_>>(), expected);
+        assert_eq!(
+            list_handles(&markup)
+                .into_iter()
+                .map(|(_, p)| p)
+                .collect::<Vec<_>>(),
+            expected
+        );
 
         apply_handle_drag(&mut markup, corner, moved, false);
-        let MarkupKind::Cloud { points, .. } = &markup.kind else { unreachable!() };
+        let MarkupKind::Cloud { points, .. } = &markup.kind else {
+            unreachable!()
+        };
         assert_eq!(*points, Rect2::from_min_max(moved, rect.max()).corners());
     }
 
@@ -851,18 +890,35 @@ mod tests {
         let cloud = Rect2::from_xywh(10.0, 20.0, 90.0, 60.0);
         let label = Rect2::from_xywh(120.0, 30.0, 100.0, 40.0);
         let leader = Point2::new(112.0, 50.0);
-        let mut markup = Markup::new(0, "Nube+", "Autor", MarkupStyle::default(), MarkupKind::CloudPlus {
-            cloud_points: cloud.corners().to_vec(),
-            is_rect: true,
-            knee: leader,
-            box_rect: label,
-            text: "Revisar".into(),
-        });
+        let mut markup = Markup::new(
+            0,
+            "Nube+",
+            "Autor",
+            MarkupStyle::default(),
+            MarkupKind::CloudPlus {
+                cloud_points: cloud.corners().to_vec(),
+                is_rect: true,
+                knee: leader,
+                box_rect: label,
+                text: "Revisar".into(),
+            },
+        );
         let corner = HandleKind::CloudCorner(2);
         apply_handle_drag(&mut markup, corner, Point2::new(4.0, 8.0), false);
         apply_handle_drag(&mut markup, corner, Point2::new(160.0, 100.0), false);
-        let MarkupKind::CloudPlus { cloud_points, knee, box_rect, .. } = &markup.kind else { unreachable!() };
-        assert_eq!(*cloud_points, Rect2::from_xywh(10.0, 20.0, 150.0, 80.0).corners());
+        let MarkupKind::CloudPlus {
+            cloud_points,
+            knee,
+            box_rect,
+            ..
+        } = &markup.kind
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            *cloud_points,
+            Rect2::from_xywh(10.0, 20.0, 150.0, 80.0).corners()
+        );
         assert_eq!(*knee, leader);
         assert_eq!(*box_rect, label);
     }

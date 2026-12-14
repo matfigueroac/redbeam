@@ -4,6 +4,9 @@
 
 ### Trabajo con planos
 
+- **Autoguardado y recuperación**. RedBeam guarda una copia local de cada plano con cambios confirmados, en intervalos de 30 segundos. Termina de editar las notas y pulsa `Ctrl+S` para guardar el archivo. Los cambios posteriores a la última copia pueden perderse en un cierre inesperado.
+- **Al reiniciar**, elige **Recuperar** para abrir la copia sin modificar el original. Usa **Guardar como** para conservarla. **Más tarde** deja la copia para el próximo inicio. **Descartar** pide confirmación. Al guardar el documento o descartar los cambios, RedBeam retira la copia. Las copias contienen el PDF completo y se guardan sin cifrado adicional en `%LOCALAPPDATA%\RedBIM\RedBIM\data\Recovery` en la instalación clásica.
+- **Ventanas pequeñas**. En la barra inferior, **Más** agrupa vista dividida, navegación y ajustes de dibujo. La ventana admite desde 740 × 470 puntos lógicos y conserva la escala de Windows.
 - **Abrir varios PDF** con `Ctrl+O` o arrastrándolos a la ventana. Se abren por orden, cada uno en su pestaña. Si falla un archivo, se continúa con el siguiente.
 - **Enfoque** con `F11`. Oculta las herramientas y los paneles para ampliar el área de lectura. Pulsa otra vez `F11` para volver. `Inicio` y `Fin` llevan a la primera y última página.
 - **Desplazamiento preciso** desde el menú **Selección** de la barra superior. Introduce X e Y en milímetros del papel y pulsa **Aplicar desplazamiento**. Los valores positivos mueven hacia la derecha y hacia abajo. La escala de la obra no cambia.
@@ -11,7 +14,8 @@
 - **Restaurar la caja** requiere confirmar el reemplazo de los conjuntos personalizados. Exporta los conjuntos que quieras conservar antes de restaurar.
 
 ### 1. Comentarios, Flechas, Nubes y Marcas
-- **Buscar en el plano** (`Ctrl+F`). Escribe texto, una medida o un código. Filtra por marcas o texto PDF y recorre los resultados con `Enter` y `Mayús+Enter`. Cada marca o lámina aparece una vez. El texto de imágenes escaneadas requiere OCR previo.
+- **Buscar en el plano** (`Ctrl+F`). Escribe texto, una medida o un código. Filtra por marcas o texto PDF y recorre los resultados con `Enter` y `Mayús+Enter`. Cada marca o lámina aparece una vez.
+- **Buscar en escaneos**. En el panel de búsqueda, elige **OCR → Lámina** o **Todo el PDF**. Windows procesa las imágenes en el equipo, con un idioma de reconocimiento instalado. Puedes cancelar con `Esc`. El texto se usa para buscar durante la sesión y se elimina al cerrar o cambiar el contenido de las páginas. No se añade una capa de texto al PDF. Comprueba las cifras y cotas contra el plano original.
 - **Notas adhesivas** (`N`) con 15 estilos de ícono y editor junto a la nota. Haz clic en el plano, escribe y pulsa **Guardar**. Pasa el mouse sobre el ícono para leer la nota o haz clic para editarla. Guarda el PDF para conservar el comentario al cerrarlo.
 - **Notas y textos** en la barra derecha. Enumera las marcas con texto de todo el PDF en orden de creación. Haz clic en una fila para ubicar y seleccionar su marca.
 - **Cuadros de texto** (`T`) con formas configurables (Rectángulo, Círculo/Óvalo, Triángulo, Hexágono) y **Máquina de escribir** (`W`).

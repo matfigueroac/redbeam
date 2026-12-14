@@ -20,6 +20,8 @@ struct MarkupText {
     id: Uuid,
     page: usize,
     fields: [String; 5],
+    text: String,
+    folded: String,
 }
 
 fn fields(m: &Markup) -> [&str; 5] {
@@ -40,7 +42,7 @@ impl MarkupText {
 
 #[derive(Default)]
 pub struct SearchResults {
-    source: Option<(Uuid, u64, bool)>,
+    source: Option<(Uuid, u64, bool, u64)>,
     query: String,
     marks: Vec<MarkupText>,
     pub mark_hits: Vec<Hit>,
@@ -51,7 +53,12 @@ impl SearchResults {
     /// Returns true when the list may have changed. PDF text is replaced once
     /// per render revision, independently of edits to the markups.
     pub fn refresh(&mut self, tab: &DocumentTab, query: &str) -> bool {
-        let source = (tab.id, tab.render_revision, tab.search_ready);
+        let source = (
+            tab.id,
+            tab.render_revision,
+            tab.search_ready,
+            tab.ocr_revision,
+        );
         let query = query.trim();
         let changed = self.source != Some(source) || self.query != query;
         let edits = self.marks.len() != tab.markups.len()
@@ -68,16 +75,25 @@ impl SearchResults {
             self.marks = tab
                 .markups
                 .iter()
-                .map(|m| MarkupText {
-                    id: m.id,
-                    page: m.page_index,
-                    fields: fields(m).map(str::to_owned),
+                .map(|m| {
+                    let text = fields(m).join(" ");
+                    MarkupText {
+                        id: m.id,
+                        page: m.page_index,
+                        fields: fields(m).map(str::to_owned),
+                        folded: text.to_lowercase(),
+                        text,
+                    }
                 })
                 .collect();
         }
         self.mark_hits.clear();
         for m in &self.marks {
-            if let Some(snippet) = extract_snippet(&m.fields.join(" "), &needle) {
+            if let Some(snippet) = m
+                .folded
+                .find(&needle)
+                .and_then(|pos| snippet_at(&m.text, pos))
+            {
                 self.mark_hits.push(Hit {
                     target: Target::Markup(m.id),
                     page: m.page,
@@ -89,9 +105,21 @@ impl SearchResults {
             self.query = query.to_owned();
             self.source = Some(source);
             self.page_hits.clear();
-            if tab.search_ready {
-                for (page, text) in tab.search_text_by_page.iter().enumerate() {
-                    if let Some(snippet) = extract_snippet(text, &needle) {
+            if tab.search_ready || !tab.ocr_pages.is_empty() {
+                for page in 0..tab.pages.len() {
+                    let native = tab
+                        .search_text_by_page
+                        .get(page)
+                        .filter(|_| tab.search_ready);
+                    if let Some(snippet) =
+                        native
+                            .and_then(|s| extract_snippet(s, &needle))
+                            .or_else(|| {
+                                tab.ocr_pages
+                                    .get(&page)
+                                    .and_then(|s| extract_snippet(s, &needle))
+                            })
+                    {
                         self.page_hits.push(Hit {
                             target: Target::Page(page),
                             page,
@@ -107,6 +135,10 @@ impl SearchResults {
 
 fn extract_snippet(text: &str, needle: &str) -> Option<String> {
     let pos = text.to_lowercase().find(needle)?;
+    snippet_at(text, pos)
+}
+
+fn snippet_at(text: &str, pos: usize) -> Option<String> {
     let original = if text.is_ascii() {
         pos
     } else {
@@ -140,6 +172,24 @@ fn extract_snippet(text: &str, needle: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::pdf::io::open_demo_chile_document;
+
+    #[test]
+    fn ocr_augments_native_text_without_duplicate_hits() {
+        let mut tab = open_demo_chile_document().unwrap();
+        let mut results = SearchResults::default();
+        tab.ocr_pages.insert(0, "NIVEL 3".into());
+        assert!(results.refresh(&tab, "nivel"));
+        assert_eq!(results.page_hits.len(), 1);
+        tab.search_text_by_page[0] = "NIVEL ORIGINAL".into();
+        tab.search_ready = true;
+        results.refresh(&tab, "nivel");
+        assert_eq!(results.page_hits.len(), 1);
+        assert_eq!(results.page_hits[0].snippet, "NIVEL ORIGINAL");
+        tab.ocr_pages.insert(1, "NIVEL 1".into());
+        tab.ocr_revision += 1;
+        results.refresh(&tab, "nivel");
+        assert_eq!(results.page_hits.len(), 2);
+    }
 
     #[test]
     fn snippets_preserve_drawing_codes_and_unicode() {

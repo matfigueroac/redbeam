@@ -1,5 +1,14 @@
 # Cambios de RedBeam
 
+## 0.4.0
+
+- Autoguardado local cada 30 segundos si hay cambios. Al reiniciar, puedes recuperar cada plano en una copia editable, dejarlo para más tarde o descartar la copia.
+- Al elegir guardar y cerrar, RedBeam espera a que termine el guardado. Si cancelas o falla la escritura, el plano sigue abierto.
+- En **Buscar** (`Ctrl+F`), el OCR de Windows reconoce una lámina escaneada o el documento entero. Los resultados se combinan con el texto del PDF durante la sesión.
+- La búsqueda reutiliza el índice de marcas entre consultas. La lista de marcas filtra los resultados anteriores al ampliar una consulta. Las láminas vecinas esperan a estar visibles para extraer la geometría de ajuste.
+- En ventanas pequeñas, el menú **Más** reúne los controles secundarios de la barra inferior y la lista de marcas se adapta al espacio disponible.
+- Actualización de dependencias compatibles y normalización del formato del código Rust.
+
 ## 0.3.0
 
 - La lista de marcas (`F8`) muestra cuántas filas coinciden, permite quitar todos los filtros y exporta la vista en el orden elegido. **Archivo** conserva la exportación completa.
