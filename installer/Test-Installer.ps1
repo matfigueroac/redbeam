@@ -38,14 +38,13 @@ function Export-Demo([string] $Destination) {
     }
 }
 
-$iconsArg = '/NOICONS'
+$iconsArg = '/TASKS=desktopicon'
 $oldShortcuts = @()
 $newShortcuts = @()
-if ($PreviousInstaller) {
-    $iconsArg = '/TASKS=desktopicon'
+. {
     $programs = [Environment]::GetFolderPath('Programs')
     $desktop = [Environment]::GetFolderPath('DesktopDirectory')
-    $oldShortcuts = @((Join-Path $programs 'RedBIM/RedBIM.lnk'), (Join-Path $desktop 'RedBIM.lnk'))
+    if ($PreviousInstaller) { $oldShortcuts = @((Join-Path $programs 'RedBIM/RedBIM.lnk'), (Join-Path $desktop 'RedBIM.lnk')) }
     $newShortcuts = @((Join-Path $programs 'RedBeam/RedBeam.lnk'), (Join-Path $desktop 'RedBeam.lnk'))
     foreach ($shortcut in $oldShortcuts + $newShortcuts) {
         if (Test-Path -LiteralPath $shortcut) { throw "Ya existe el acceso directo $shortcut." }
@@ -103,6 +102,24 @@ try {
     }
     $updatedPdf = Join-Path $scratch 'Plano exportado después de actualizar.pdf'
     Export-Demo $updatedPdf
+    $window = $null
+    try {
+        Start-Process -FilePath $newShortcuts[0]
+        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+        do {
+            Start-Sleep -Milliseconds 500
+            $window = Get-Process -Name redbim -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq $app } | Select-Object -First 1
+        } until (($window -and $window.MainWindowTitle -like '*RedBeam*' -and $window.Responding) -or [DateTime]::UtcNow -ge $deadline)
+        if (!$window -or $window.MainWindowTitle -notlike '*RedBeam*' -or !$window.Responding) {
+            throw 'El acceso de Inicio no abrió la ventana interactiva de RedBeam.'
+        }
+        if (!$window.CloseMainWindow() -or !$window.WaitForExit(15000) -or $window.ExitCode -ne 0) {
+            throw 'La ventana interactiva no cerró normalmente.'
+        }
+    } finally {
+        if ($window -and !$window.HasExited) { $window.Kill() }
+    }
     $capture = Join-Path $scratch 'plano.png'
     $process = Start-Process -FilePath $app -ArgumentList @("`"$updatedPdf`"", '--screenshot', "`"$capture`"") -PassThru
     if (!$process.WaitForExit(90000)) {
