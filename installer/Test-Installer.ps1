@@ -40,15 +40,12 @@ function Export-Demo([string] $Destination) {
 
 $iconsArg = '/TASKS=desktopicon'
 $oldShortcuts = @()
-$newShortcuts = @()
-. {
-    $programs = [Environment]::GetFolderPath('Programs')
-    $desktop = [Environment]::GetFolderPath('DesktopDirectory')
-    if ($PreviousInstaller) { $oldShortcuts = @((Join-Path $programs 'RedBIM/RedBIM.lnk'), (Join-Path $desktop 'RedBIM.lnk')) }
-    $newShortcuts = @((Join-Path $programs 'RedBeam/RedBeam.lnk'), (Join-Path $desktop 'RedBeam.lnk'))
-    foreach ($shortcut in $oldShortcuts + $newShortcuts) {
-        if (Test-Path -LiteralPath $shortcut) { throw "Ya existe el acceso directo $shortcut." }
-    }
+$programs = [Environment]::GetFolderPath('Programs')
+$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+if ($PreviousInstaller) { $oldShortcuts = @((Join-Path $programs 'RedBIM/RedBIM.lnk'), (Join-Path $desktop 'RedBIM.lnk')) }
+$newShortcuts = @((Join-Path $programs 'RedBeam/RedBeam.lnk'), (Join-Path $desktop 'RedBeam.lnk'))
+foreach ($shortcut in $oldShortcuts + $newShortcuts) {
+    if (Test-Path -LiteralPath $shortcut) { throw "Ya existe el acceso directo $shortcut." }
 }
 $installArgs = $quiet + @('/SP-', $iconsArg, "/DIR=`"$installed`"", "/LOG=`"$scratch/setup.log`"")
 $previousPath = $Installer
@@ -110,14 +107,17 @@ try {
             Start-Sleep -Milliseconds 500
             $window = Get-Process -Name redbim -ErrorAction SilentlyContinue |
                 Where-Object { $_.Path -eq $app } | Select-Object -First 1
-        } until (($window -and $window.MainWindowTitle -like '*RedBeam*' -and $window.Responding) -or [DateTime]::UtcNow -ge $deadline)
-        if (!$window -or $window.MainWindowTitle -notlike '*RedBeam*' -or !$window.Responding) {
+        } until (($window -and $window.MainWindowTitle -like 'RedBeam — Visor*' -and $window.Responding) -or [DateTime]::UtcNow -ge $deadline)
+        if (!$window -or $window.MainWindowTitle -notlike 'RedBeam — Visor*' -or !$window.Responding) {
             throw 'El acceso de Inicio no abrió la ventana interactiva de RedBeam.'
         }
+        $null = $window.Handle
         if (!$window.CloseMainWindow() -or !$window.WaitForExit(15000) -or $window.ExitCode -ne 0) {
             throw 'La ventana interactiva no cerró normalmente.'
         }
     } finally {
+        $startupLog = Join-Path $env:LOCALAPPDATA 'RedBeam/startup.log'
+        if (Test-Path -LiteralPath $startupLog) { Get-Content -LiteralPath $startupLog }
         if ($window -and !$window.HasExited) { $window.Kill() }
     }
     $capture = Join-Path $scratch 'plano.png'
