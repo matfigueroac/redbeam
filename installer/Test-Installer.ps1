@@ -103,6 +103,16 @@ try {
     }
     $updatedPdf = Join-Path $scratch 'Plano exportado después de actualizar.pdf'
     Export-Demo $updatedPdf
+    $capture = Join-Path $scratch 'plano.png'
+    $process = Start-Process -FilePath $app -ArgumentList @("`"$updatedPdf`"", '--screenshot', "`"$capture`"") -PassThru
+    if (!$process.WaitForExit(90000)) {
+        $process.Kill()
+        throw 'La ventana de RedBeam no terminó la captura en 90 segundos.'
+    }
+    if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $capture)) {
+        throw 'RedBeam no produjo la captura del plano con el ejecutable instalado.'
+    }
+    Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'RedBeam/startup.log')
     Remove-Item -LiteralPath $updatedPdf
 
 } finally {
