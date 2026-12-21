@@ -1,5 +1,12 @@
 # Cambios de RedBeam
 
+## 0.4.1
+
+- Zoom más rápido y preciso bajo el cursor. Los atajos de zoom del plano mantienen el tamaño de la interfaz.
+- La barra inferior indica cuándo la página está ajustada, mantiene fijo el ancho del porcentaje y muestra botones de zoom cuando hay espacio.
+- El campo de página selecciona el número al recibir foco y avisa si está fuera de rango.
+- La grilla dibuja solo las líneas visibles. Al cerrar la vista dividida, el zoom vuelve al panel principal.
+
 ## 0.4.0
 
 - Autoguardado local cada 30 segundos si hay cambios. Al reiniciar, puedes recuperar cada plano en una copia editable, dejarlo para más tarde o descartar la copia.

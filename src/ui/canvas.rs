@@ -32,7 +32,9 @@ use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 mod detail;
+mod motion;
 use detail::TileArea;
+pub use motion::CameraAnim;
 
 #[derive(Clone)]
 pub struct CachedTile {
@@ -99,21 +101,6 @@ pub enum DragMode {
     },
 }
 
-#[derive(Debug, Clone)]
-pub enum CameraAnim {
-    WheelZoom {
-        is_secondary: bool,
-        target_zoom: f64,
-        anchor_page_pt: Point2,
-        anchor_screen: Pos2,
-    },
-    GlideTo {
-        is_secondary: bool,
-        target_zoom: f64,
-        target_pan: Point2,
-    },
-}
-
 #[derive(Debug)]
 pub struct InlineTextEdit {
     id: Uuid,
@@ -146,7 +133,6 @@ pub struct CanvasState {
     pub hover_page_pt: Option<Point2>,
     pub hover_snap: Option<SnapResult>,
     pub smooth_zoom: Option<CameraAnim>,
-    pub last_zoom_activity: Option<std::time::Instant>,
 }
 
 impl CanvasState {
@@ -179,15 +165,6 @@ impl CanvasState {
                 fit_callout_text(ctx, markup, false);
             }
         }
-    }
-
-    pub fn glide_to(&mut self, is_secondary: bool, target_zoom: f64, target_pan: Point2) {
-        self.smooth_zoom = Some(CameraAnim::GlideTo {
-            is_secondary,
-            target_zoom,
-            target_pan,
-        });
-        self.last_zoom_activity = Some(std::time::Instant::now());
     }
 }
 
@@ -458,113 +435,24 @@ fn draw_canvas_pane(
         );
     let pan_movement = cam.pan - previous_pan;
 
-    // Handle smooth mouse wheel zoom anchored at cursor.
     let pointer_pos = pane_ui.input(|i| i.pointer.hover_pos());
     let hovered = !res.modal_open && resp.contains_pointer();
     if hovered && !panning && canvas.inline_edit.is_none() {
-        let scroll = pane_ui.input(|i| i.smooth_scroll_delta);
-        if scroll.y.abs() > 0.1 {
-            cam.fit_page = false;
-            let anchor_screen = pointer_pos.unwrap_or(pane_rect.center());
-            let before_xf = PageTransform {
-                page_width_pt: page.width_pt,
-                page_height_pt: page.height_pt,
-                viewport_origin_x: pane_rect.left() as f64,
-                viewport_origin_y: pane_rect.top() as f64,
-                scale: cam.zoom,
-                pan_x: cam.pan.x,
-                pan_y: cam.pan.y,
-            };
-            let before_pt =
-                before_xf.screen_to_page(anchor_screen.x as f64, anchor_screen.y as f64);
-            let factor = (1.0 + scroll.y as f64 * 0.0022).clamp(0.72, 1.38);
-            let base_target = canvas
-                .smooth_zoom
-                .as_ref()
-                .and_then(|s| match s {
-                    CameraAnim::WheelZoom {
-                        is_secondary: sec,
-                        target_zoom,
-                        ..
-                    }
-                    | CameraAnim::GlideTo {
-                        is_secondary: sec,
-                        target_zoom,
-                        ..
-                    } if *sec == is_secondary => Some(*target_zoom),
-                    _ => None,
-                })
-                .unwrap_or(cam.zoom);
-            canvas.smooth_zoom = Some(CameraAnim::WheelZoom {
+        let scroll = motion::wheel_points(&pane_ui);
+        if scroll != 0.0 {
+            let offset = pointer_pos.unwrap_or(pane_rect.center()) - pane_rect.min;
+            // Equal and opposite wheel distances cancel, even across frames.
+            let factor = (scroll.clamp(-600., 600.) * 0.0021).exp();
+            canvas.zoom_at(
                 is_secondary,
-                target_zoom: (base_target * factor).clamp(0.05, 16.0),
-                anchor_page_pt: before_pt,
-                anchor_screen,
-            });
-            if pane_ui.input(|i| {
-                i.events.iter().any(|event| {
-                    matches!(event, egui::Event::MouseWheel { delta, .. } if delta.y != 0.0)
-                })
-            }) {
-                canvas.last_zoom_activity = Some(std::time::Instant::now());
-            }
+                cam,
+                Point2::new(offset.x.into(), offset.y.into()),
+                factor,
+                true,
+            );
         }
     }
-
-    if let Some(anim) = canvas.smooth_zoom.clone() {
-        let dt = pane_ui.input(|i| i.stable_dt).clamp(0.001, 0.05) as f64;
-        match anim {
-            CameraAnim::WheelZoom {
-                is_secondary: sec, ..
-            }
-            | CameraAnim::GlideTo {
-                is_secondary: sec, ..
-            } if sec == is_secondary && cam.fit_page => {
-                canvas.smooth_zoom = None;
-            }
-            CameraAnim::WheelZoom {
-                is_secondary: sec,
-                target_zoom,
-                anchor_screen,
-                anchor_page_pt,
-            } if sec == is_secondary => {
-                let alpha = 1.0 - (-24.0 * dt).exp();
-                let next_zoom = cam.zoom + (target_zoom - cam.zoom) * alpha;
-                if (target_zoom - next_zoom).abs() < 0.0005 * next_zoom.max(0.1) {
-                    cam.zoom = target_zoom;
-                    canvas.smooth_zoom = None;
-                } else {
-                    cam.zoom = next_zoom;
-                    pane_ui.ctx().request_repaint();
-                }
-                cam.pan.x = anchor_page_pt.x
-                    - (anchor_screen.x as f64 - pane_rect.left() as f64) / cam.zoom;
-                cam.pan.y =
-                    anchor_page_pt.y - (anchor_screen.y as f64 - pane_rect.top() as f64) / cam.zoom;
-            }
-            CameraAnim::GlideTo {
-                is_secondary: sec,
-                target_zoom,
-                target_pan,
-            } if sec == is_secondary => {
-                let alpha = 1.0 - (-18.0 * dt).exp();
-                let next_zoom = cam.zoom + (target_zoom - cam.zoom) * alpha;
-                let next_pan = cam.pan.lerp(target_pan, alpha);
-                let zoom_done = (target_zoom - next_zoom).abs() < 0.0005 * next_zoom.max(0.1);
-                let pan_done = next_pan.dist(target_pan) < 0.5;
-                if zoom_done && pan_done {
-                    cam.zoom = target_zoom;
-                    cam.pan = target_pan;
-                    canvas.smooth_zoom = None;
-                } else {
-                    cam.zoom = next_zoom;
-                    cam.pan = next_pan;
-                    pane_ui.ctx().request_repaint();
-                }
-            }
-            _ => {}
-        }
-    }
+    canvas.advance_zoom(is_secondary, cam, pane_ui.ctx());
 
     let xf = PageTransform {
         page_width_pt: page.width_pt,
@@ -658,40 +546,15 @@ fn draw_canvas_pane(
     }
 
     // Request the destination of the zoom while the camera is still easing.
-    let target = match canvas.smooth_zoom.as_ref() {
-        Some(CameraAnim::WheelZoom {
-            is_secondary: pane,
-            target_zoom,
-            anchor_screen,
-            anchor_page_pt,
-        }) if *pane == is_secondary => {
-            let quiet = std::time::Duration::from_millis(45);
-            let elapsed = canvas
-                .last_zoom_activity
-                .map_or(quiet, |time| time.elapsed());
-            if elapsed >= quiet && (target_zoom - xf.scale).abs() <= target_zoom * 0.16 {
-                Some(PageTransform {
-                    scale: *target_zoom,
-                    pan_x: anchor_page_pt.x
-                        - f64::from(anchor_screen.x - pane_rect.left()) / target_zoom,
-                    pan_y: anchor_page_pt.y
-                        - f64::from(anchor_screen.y - pane_rect.top()) / target_zoom,
-                    ..xf
-                })
-            } else {
-                None
-            }
+    let target = match canvas.smooth_zoom {
+        Some(anim) if anim.is_secondary == is_secondary => {
+            anim.ready_for_detail().then_some(PageTransform {
+                scale: anim.target_zoom,
+                pan_x: anim.target_pan.x,
+                pan_y: anim.target_pan.y,
+                ..xf
+            })
         }
-        Some(CameraAnim::GlideTo {
-            is_secondary: pane,
-            target_zoom,
-            target_pan,
-        }) if *pane == is_secondary => Some(PageTransform {
-            scale: *target_zoom,
-            pan_x: target_pan.x,
-            pan_y: target_pan.y,
-            ..xf
-        }),
         Some(_) if tab.sync_split_views && tab.split_mode != SplitViewMode::None => None,
         _ => Some(xf),
     };
@@ -727,29 +590,16 @@ fn draw_canvas_pane(
         .meters_to_pt_avg(settings.grid_spacing_meters.max(0.05));
     if settings.show_grid && grid_step_pt * cam.zoom >= 8.0 {
         let gcol = Color32::from_rgba_unmultiplied(56, 189, 248, 45);
-        let mut x = 0.0;
-        while x <= page.width_pt {
-            let (sx, _) = xf.page_to_screen(Point2::new(x, 0.0));
-            painter.line_segment(
-                [
-                    Pos2::new(sx, page_screen_rect.top()),
-                    Pos2::new(sx, page_screen_rect.bottom()),
-                ],
-                Stroke::new(1.0, gcol),
-            );
-            x += grid_step_pt;
-        }
-        let mut y = 0.0;
-        while y <= page.height_pt {
-            let (_, sy) = xf.page_to_screen(Point2::new(0.0, y));
-            painter.line_segment(
-                [
-                    Pos2::new(page_screen_rect.left(), sy),
-                    Pos2::new(page_screen_rect.right(), sy),
-                ],
-                Stroke::new(1.0, gcol),
-            );
-            y += grid_step_pt;
+        let visible = page_screen_rect.intersect(pane_rect);
+        if visible.is_positive() {
+            for x in visible_grid(cam.pan.x, width / cam.zoom, page.width_pt, grid_step_pt) {
+                let (sx, _) = xf.page_to_screen(Point2::new(x, 0.0));
+                painter.vline(sx, visible.y_range(), Stroke::new(1., gcol));
+            }
+            for y in visible_grid(cam.pan.y, height / cam.zoom, page.height_pt, grid_step_pt) {
+                let (_, sy) = xf.page_to_screen(Point2::new(0.0, y));
+                painter.hline(visible.x_range(), sy, Stroke::new(1., gcol));
+            }
         }
     }
 
@@ -1731,6 +1581,26 @@ fn hyperlink_badge(m: &Markup, xf: PageTransform) -> Option<(Rect, String)> {
     let width = (text.chars().count() as f32 * 6.0 + 12.0).clamp(60.0, 220.0);
     let pos = egui::pos2(bounds.left(), (bounds.top() - 18.0).max(0.0));
     Some((Rect::from_min_size(pos, Vec2::new(width, 17.0)), text))
+}
+
+// Generate only the lines inside the viewport, aligned with the page origin.
+fn visible_grid(pan: f64, span: f64, page: f64, step: f64) -> impl Iterator<Item = f64> {
+    let first = (pan.max(0.) / step).ceil() as i64;
+    let last = ((pan + span).min(page) / step).floor() as i64;
+    (first..=last).map(move |n| n as f64 * step)
+}
+
+#[test]
+fn grid_is_bounded_by_viewport_and_keeps_page_alignment() {
+    assert_eq!(
+        visible_grid(1001., 30., 1e6, 10.).collect::<Vec<_>>(),
+        [1010., 1020., 1030.]
+    );
+    assert_eq!(
+        visible_grid(-15., 60., 15., 10.).collect::<Vec<_>>(),
+        [0., 10.]
+    );
+    assert_eq!(visible_grid(100., 50., 15., 10.).count(), 0);
 }
 
 fn handle_pan_input(
@@ -3489,6 +3359,7 @@ fn finalize_two_point(
             let (vw, vh) = canvas.last_viewport_size;
             let zx = vw / r.width().max(10.0);
             let zy = vh / r.height().max(10.0);
+            canvas.smooth_zoom = None;
             cam.zoom = zx.min(zy).clamp(0.05, 16.0);
             cam.pan = r.min();
             cam.fit_page = false;

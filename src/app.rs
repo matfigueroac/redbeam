@@ -209,8 +209,55 @@ mod sidebar_tests {
     use egui::{Event, Modifiers, PointerButton, RawInput, pos2, vec2};
 
     #[test]
+    fn zoom_shortcuts_only_affect_the_document_and_split_exit_resets_the_target() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = RedBimApp::for_benchmark(
+            &cc,
+            LaunchConfig {
+                files: vec![],
+                demo: true,
+                light_theme: false,
+                open_measurements_tab: false,
+                screenshot_out: None,
+            },
+        );
+        let input = RawInput {
+            events: vec![Event::Key {
+                key: egui::Key::Equals,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            }],
+            ..Default::default()
+        };
+        let mut actions = vec![];
+        let _ = ctx.run_ui(input, |_| {
+            app.handle_global_shortcuts(&ctx, &mut actions);
+            assert!(!ctx.input(|i| i.key_pressed(egui::Key::Equals)));
+        });
+        assert!(matches!(actions.as_slice(), [UiAction::ZoomStep(1.25)]));
+        app.execute_actions(&ctx, vec![UiAction::ToggleSplitVertical]);
+        app.tabs[0].active_pane_secondary = true;
+        app.execute_actions(&ctx, actions);
+        assert!(app.canvas.smooth_zoom.is_some());
+        app.execute_actions(&ctx, vec![UiAction::ToggleSplitVertical]);
+        assert!(!app.tabs[0].active_pane_secondary);
+        assert!(app.canvas.smooth_zoom.is_none());
+    }
+
+    #[test]
     fn compact_bars_fit_scaled_displays() {
-        for (width, scale) in [(740., 1.5), (910., 1.5), (1024., 1.25), (1366., 1.)] {
+        for (width, scale) in [
+            (722., 1.5),
+            (740., 1.5),
+            (820., 1.25),
+            (910., 1.5),
+            (1024., 1.25),
+            (1120., 1.25),
+            (1366., 1.),
+        ] {
             let ctx = egui::Context::default();
             let theme = RedBimTheme::from_mode(ThemeMode::Dark);
             theme.apply(&ctx);

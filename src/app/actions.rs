@@ -42,7 +42,7 @@ impl RedBimApp {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
-        ctx.input(|i| {
+        ctx.input_mut(|i| {
             let ctrl = i.modifiers.ctrl || i.modifiers.command;
             let shift = i.modifiers.shift;
             let alt = i.modifiers.alt;
@@ -84,13 +84,17 @@ impl RedBimApp {
                 actions.push(UiAction::OpenDialog(
                     crate::ui::actions::DialogRequest::CommandPalette,
                 ));
-            } else if ctrl && i.key_pressed(egui::Key::Num0) {
+            // Consume document zoom shortcuts before egui scales the entire window.
+            } else if has_doc && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Num0) {
                 actions.push(UiAction::FitPage);
             } else if ctrl && i.key_pressed(egui::Key::Num1) {
                 actions.push(UiAction::Zoom100);
-            } else if ctrl && (i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals)) {
+            } else if has_doc
+                && (i.consume_key(egui::Modifiers::COMMAND, egui::Key::Plus)
+                    || i.consume_key(egui::Modifiers::COMMAND, egui::Key::Equals))
+            {
                 actions.push(UiAction::ZoomStep(1.25));
-            } else if ctrl && i.key_pressed(egui::Key::Minus) {
+            } else if has_doc && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Minus) {
                 actions.push(UiAction::ZoomStep(0.8));
             } else if has_doc && i.key_pressed(egui::Key::Home) {
                 actions.push(UiAction::GoToPage(0));
@@ -857,40 +861,29 @@ impl RedBimApp {
                         if let Some(p) = tab.active_page() {
                             let z = ((vw - 40.0) / p.width_pt.max(1.0)).clamp(0.05, 8.0);
                             let is_sec = tab.active_pane_secondary;
-                            tab.active_camera_mut().fit_page = false;
-                            self.canvas
-                                .glide_to(is_sec, z, Point2::new(-20.0 / z, -12.0 / z));
+                            self.canvas.glide_to(
+                                is_sec,
+                                tab.active_camera_mut(),
+                                z,
+                                Point2::new(-20.0 / z, -12.0 / z),
+                            );
+                            ctx.request_repaint();
                         }
                     }
                 }
-                UiAction::Zoom100 => {
+                UiAction::Zoom100 | UiAction::ZoomStep(_) => {
                     if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                         let (vw, vh) = self.canvas.last_viewport_size;
                         let is_sec = tab.active_pane_secondary;
                         let cam = tab.active_camera_mut();
-                        let center = Point2::new(
-                            cam.pan.x + (vw * 0.5) / cam.zoom.max(0.05),
-                            cam.pan.y + (vh * 0.5) / cam.zoom.max(0.05),
-                        );
-                        cam.fit_page = false;
-                        let pan = Point2::new(center.x - vw * 0.5, center.y - vh * 0.5);
-                        self.canvas.glide_to(is_sec, 1.0, pan);
-                    }
-                }
-                UiAction::ZoomStep(factor) => {
-                    if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                        let (vw, vh) = self.canvas.last_viewport_size;
-                        let is_sec = tab.active_pane_secondary;
-                        let cam = tab.active_camera_mut();
-                        let center = Point2::new(
-                            cam.pan.x + (vw * 0.5) / cam.zoom.max(0.05),
-                            cam.pan.y + (vh * 0.5) / cam.zoom.max(0.05),
-                        );
-                        let nz = (cam.zoom * factor).clamp(0.05, 16.0);
-                        cam.fit_page = false;
-                        let pan =
-                            Point2::new(center.x - (vw * 0.5) / nz, center.y - (vh * 0.5) / nz);
-                        self.canvas.glide_to(is_sec, nz, pan);
+                        let offset = Point2::new(vw * 0.5, vh * 0.5);
+                        if let UiAction::ZoomStep(factor) = action {
+                            self.canvas.zoom_at(is_sec, cam, offset, factor, false);
+                        } else {
+                            let pan = cam.pan + offset * (cam.zoom.recip() - 1.);
+                            self.canvas.glide_to(is_sec, cam, 1., pan);
+                        }
+                        ctx.request_repaint();
                     }
                 }
                 UiAction::VisibleThumbnails(doc, range) => self.request_thumbnails(doc, range),
@@ -913,6 +906,7 @@ impl RedBimApp {
                     {
                         let b = crate::geometry::hit_test::markup_bounds(&m);
                         tab.select_only(id);
+                        self.canvas.smooth_zoom = None;
                         tab.jump_to_rect(m.page_index, b, self.canvas.last_viewport_size);
                         let doc_id = tab.id;
                         self.ensure_page_requested(doc_id, m.page_index);
@@ -950,6 +944,8 @@ impl RedBimApp {
                 }
                 UiAction::ToggleSplitVertical => {
                     if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        self.canvas.smooth_zoom = None;
+                        tab.active_pane_secondary = false;
                         tab.split_mode = if tab.split_mode == SplitViewMode::Vertical {
                             SplitViewMode::None
                         } else {
@@ -960,6 +956,8 @@ impl RedBimApp {
                 }
                 UiAction::ToggleSplitHorizontal => {
                     if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        self.canvas.smooth_zoom = None;
+                        tab.active_pane_secondary = false;
                         tab.split_mode = if tab.split_mode == SplitViewMode::Horizontal {
                             SplitViewMode::None
                         } else {
@@ -984,6 +982,8 @@ impl RedBimApp {
                 }
                 UiAction::SetSplitNone => {
                     if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        self.canvas.smooth_zoom = None;
+                        tab.active_pane_secondary = false;
                         tab.split_mode = SplitViewMode::None;
                     }
                 }

@@ -17,7 +17,8 @@ pub fn draw_status_bar(
     theme: &RedBimTheme,
     actions: &mut Vec<UiAction>,
 ) {
-    let compact = ui.available_width() < 1070.;
+    let compact = ui.available_width() < 1120.;
+    let zoom_buttons = ui.available_width() >= 820.;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
 
@@ -80,7 +81,7 @@ pub fn draw_status_bar(
                 ui,
                 22.0,
                 IconKind::FitPage,
-                false,
+                tab.active_camera().fit_page,
                 true,
                 "Ajustar página (Ctrl+0)",
                 theme,
@@ -103,14 +104,43 @@ pub fn draw_status_bar(
                 actions.push(UiAction::FitWidth);
             }
 
-            let zoom_pct = (tab.active_camera().zoom * 100.0).round() as i32;
-            if ui
-                .button(RichText::new(format!("{zoom_pct}%")).size(11.5))
-                .on_hover_text("Clic para volver a 100%")
-                .clicked()
-            {
-                actions.push(UiAction::Zoom100);
-            }
+            let zoom = tab.active_camera().zoom;
+            let zoom_pct = (zoom * 100.0).round() as i32;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.;
+                if zoom_buttons
+                    && ui
+                        .add_enabled(
+                            zoom > 0.05,
+                            egui::Button::new("−").min_size(egui::vec2(24., 22.)),
+                        )
+                        .on_hover_text("Alejar (Ctrl+−)")
+                        .clicked()
+                {
+                    actions.push(UiAction::ZoomStep(0.8));
+                }
+                if ui
+                    .add_sized(
+                        [56., 22.],
+                        egui::Button::new(RichText::new(format!("{zoom_pct}%")).size(12.).strong()),
+                    )
+                    .on_hover_text("Volver al 100 % (Ctrl+1)")
+                    .clicked()
+                {
+                    actions.push(UiAction::Zoom100);
+                }
+                if zoom_buttons
+                    && ui
+                        .add_enabled(
+                            zoom < 16.,
+                            egui::Button::new("+").min_size(egui::vec2(24., 22.)),
+                        )
+                        .on_hover_text("Acercar (Ctrl++)")
+                        .clicked()
+                {
+                    actions.push(UiAction::ZoomStep(1.25));
+                }
+            });
 
             ui.separator();
 
@@ -161,49 +191,65 @@ pub fn draw_status_bar(
             let cur_page = tab.active_page_index();
             let total_pages = tab.pages.len();
             if ui
-                .add_enabled(cur_page > 0, egui::Button::new("◀"))
-                .on_hover_text("Página anterior")
+                .add_enabled(
+                    cur_page > 0,
+                    egui::Button::new(RichText::new("‹").size(17.).strong())
+                        .min_size(egui::vec2(24., 22.)),
+                )
+                .on_hover_text("Página anterior (Re Pág)")
                 .clicked()
             {
                 actions.push(UiAction::GoToPage(cur_page - 1));
             }
-            let page_input_id = ui.make_persistent_id(("sb_page_input", tab.id));
-            let mut page_buf: String = ui
-                .ctx()
-                .data_mut(|d| d.get_temp::<String>(page_input_id))
-                .unwrap_or_else(|| (cur_page + 1).to_string());
-            let mut is_focused = false;
-            let resp = ui
-                .add(
-                    egui::TextEdit::singleline(&mut page_buf)
-                        .id(page_input_id)
-                        .desired_width(34.0),
-                )
-                .on_hover_text("Escriba número de lámina y presione Enter");
-            if resp.has_focus() {
-                is_focused = true;
+            let page_input_id =
+                ui.make_persistent_id(("sb_page_input", tab.id, tab.active_pane_secondary));
+            let mut page_buf = if ui.memory(|m| m.has_focus(page_input_id)) {
+                ui.data(|data| data.get_temp::<String>(page_input_id))
+            } else {
+                None
+            }
+            .unwrap_or_else(|| (cur_page + 1).to_string());
+            let mut field = egui::TextEdit::singleline(&mut page_buf)
+                .id(page_input_id)
+                .desired_width(36.)
+                .align(egui::Align2::CENTER_CENTER)
+                .show(ui);
+            let resp = field
+                .response
+                .response
+                .on_hover_text("Ir a la página indicada con Enter");
+            if resp.gained_focus() {
+                field
+                    .state
+                    .cursor
+                    .set_char_range(Some(egui::text::CCursorRange::select_all(&field.galley)));
+                field.state.store(ui.ctx(), page_input_id);
             }
             if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 if let Ok(p) = page_buf.trim().parse::<usize>()
-                    && p >= 1
-                    && p <= total_pages
+                    && (1..=total_pages).contains(&p)
                 {
                     actions.push(UiAction::GoToPage(p - 1));
+                } else {
+                    actions.push(UiAction::ShowToast(format!(
+                        "Ingresa una página entre 1 y {total_pages}"
+                    )));
                 }
-                page_buf = (cur_page + 1).to_string();
-            } else if !is_focused {
-                page_buf = (cur_page + 1).to_string();
+            } else if resp.has_focus() {
+                ui.data_mut(|d| d.insert_temp(page_input_id, page_buf));
             }
-            ui.ctx()
-                .data_mut(|d| d.insert_temp(page_input_id, page_buf));
             ui.label(
                 RichText::new(format!("/ {total_pages}"))
                     .size(11.5)
                     .color(theme.text_secondary),
             );
             if ui
-                .add_enabled(cur_page + 1 < total_pages, egui::Button::new("▶"))
-                .on_hover_text("Página siguiente")
+                .add_enabled(
+                    cur_page + 1 < total_pages,
+                    egui::Button::new(RichText::new("›").size(17.).strong())
+                        .min_size(egui::vec2(24., 22.)),
+                )
+                .on_hover_text("Página siguiente (Av Pág)")
                 .clicked()
             {
                 actions.push(UiAction::GoToPage(cur_page + 1));
